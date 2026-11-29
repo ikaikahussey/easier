@@ -30,7 +30,7 @@ const contact = () => configuredContact() ?? "[contact email not configured]";
 export const siteDocuments = (): Record<SiteDocumentId, SiteDocument> => ({
   terms: {
     id: "terms",
-    version: "2026-11-27-draft-1",
+    version: "2026-11-29-draft-2",
     title: "Terms of service",
     href: "/terms",
     sections: [
@@ -58,7 +58,7 @@ export const siteDocuments = (): Record<SiteDocumentId, SiteDocument> => ({
       {
         heading: "Prices and payment",
         paragraphs: [
-          "Prices are flat and shown before you start. Your quote states the fee for the work. We invoice the fee; it does not change with the time the work takes. Additional services are agreed in writing before they begin.",
+          "Prices are flat and shown before you create an account. Your quote states the fee for the work. We invoice the fee after the signed work is delivered; it does not change with the time the work takes. Additional services are agreed in writing before they begin.",
         ],
       },
       {
@@ -96,7 +96,7 @@ export const siteDocuments = (): Record<SiteDocumentId, SiteDocument> => ({
   },
   privacy: {
     id: "privacy",
-    version: "2026-11-27-draft-1",
+    version: "2026-11-29-draft-2",
     title: "Privacy policy",
     href: "/privacy",
     sections: [
@@ -106,8 +106,9 @@ export const siteDocuments = (): Record<SiteDocumentId, SiteDocument> => ({
           "Account information: your name, email address, and a one-way hash of your password. We never store the password itself.",
           "Organization and engagement information: what you enter and upload to have work done, such as trial balances, answers to intake questions, and the names and compensation of officers and directors. For a compliance desk, the personnel and testing records you choose to enter.",
           "Records of use: an audit trail of actions on each engagement, including each time our staff view it; sign-in attempts by email address; and a one-way hash of the network address behind sign-up, sign-in, and waitlist requests, kept for one day to limit abuse.",
+          "If you begin a service before creating an account, the answers you enter. They are stored encrypted for up to 14 days, attached to your account when you create it, and deleted when that period ends if you do not.",
           "If you join a waitlist, your email address and the category you select.",
-          "We set one cookie, which keeps you signed in. We do not use advertising or analytics trackers.",
+          "We set two cookies: one keeps you signed in, and one finds the answers you saved before creating an account. We do not use advertising or analytics trackers.",
         ],
       },
       {

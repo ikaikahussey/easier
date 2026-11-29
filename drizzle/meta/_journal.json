@@ -71,6 +71,13 @@
       "when": 1795870000000,
       "tag": "0009_public_launch",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795960000000,
+      "tag": "0010_start_drafts",
+      "breakpoints": true
     }
   ]
 }

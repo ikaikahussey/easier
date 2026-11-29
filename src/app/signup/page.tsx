@@ -3,6 +3,9 @@ import { signUpAction } from "@/app/actions";
 import { MIN_PASSWORD_LENGTH, siteIsOpen } from "@/core/services/auth";
 import { Button, Card, Notice, PageTitle, Shell, inputClass } from "@/ui/components";
 import { TermsAcceptance } from "@/ui/terms-acceptance";
+import { lineName } from "@/start";
+import { pendingStart } from "@/ui/start-cookie";
+import { StartSteps } from "@/ui/start-steps";
 
 // Access mode is read per request.
 export const dynamic = "force-dynamic";
@@ -10,10 +13,19 @@ export const dynamic = "force-dynamic";
 export default async function SignUp({ searchParams }: { searchParams: Promise<{ error?: string; pending?: string }> }) {
   const { error, pending } = await searchParams;
   const open = siteIsOpen();
+  const draft = open ? await pendingStart() : undefined;
   return (
     <Shell>
       <div className="mx-auto max-w-md">
         <PageTitle kicker={open ? undefined : "Invitation only until launch"}>Create your account</PageTitle>
+        {draft && (
+          <>
+            <StartSteps current={3} priced={!!draft.quote} />
+            <p className="mb-4 text-sm">
+              Last step. Your answers for {lineName(draft.line)} ({draft.org.name}) are saved and will be attached to this account.
+            </p>
+          </>
+        )}
         <Notice
           error={error}
           success={
