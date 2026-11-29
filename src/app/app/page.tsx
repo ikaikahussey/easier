@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { acceptSiteTermsAction, createOrganizationAction } from "@/app/actions";
+import { acceptSiteTermsAction, createOrganizationAction, discardStartAction } from "@/app/actions";
+import { lineName } from "@/start";
+import { pendingStart } from "@/ui/start-cookie";
 import { productStatus } from "@/launch";
 import { TermsAcceptance } from "@/ui/terms-acceptance";
 import { listEngagements } from "@/core/services/engagements";
@@ -19,16 +21,18 @@ export default async function Dashboard({
   const actor = await requireActor();
   if (actor.role !== "client") redirect("/review");
   const { error, welcome, verified, verification_sent } = await searchParams;
+  const [orgs, engagements, draft] = await Promise.all([listOrganizations(actor), listEngagements(actor), pendingStart(actor.id)]);
   const success = welcome
     ? actor.emailVerified === false
-      ? "Your account is ready. Confirm your email with the link we sent, then add your organization."
+      ? draft
+        ? "Your account is ready and your answers are saved. Confirm your email with the link we sent to continue."
+        : "Your account is ready. Confirm your email with the link we sent, then add your organization."
       : "Your account is ready. Add your organization below to get started."
     : verified
       ? "Email confirmed."
       : verification_sent
         ? "Confirmation link sent. It expires in 15 minutes."
         : undefined;
-  const [orgs, engagements] = await Promise.all([listOrganizations(actor), listEngagements(actor)]);
 
   return (
     <Shell actor={actor}>
@@ -77,6 +81,29 @@ export default async function Dashboard({
           </div>
         </Card>
       ))}
+
+      {draft && (
+        <Card title="Your saved start">
+          <p className="mb-4 text-sm">
+            {lineName(draft.line)} for <b>{draft.org.name}</b>.{" "}
+            {actor.emailVerified === false
+              ? "Confirm your email with the link we sent to continue."
+              : actor.termsAccepted === false
+                ? "Accept the terms below to continue."
+                : "Ready to continue."}
+          </p>
+          <div className="flex flex-wrap items-center gap-4">
+            {actor.emailVerified !== false && actor.termsAccepted !== false && (
+              <Link href="/start/continue" className={buttonClass("primary")} prefetch={false}>
+                Continue
+              </Link>
+            )}
+            <form action={discardStartAction}>
+              <button className="nav-link cursor-pointer text-sm underline">Discard these answers</button>
+            </form>
+          </div>
+        </Card>
+      )}
 
       {actor.termsAccepted === false && (
         <Card title="Terms of service and privacy policy">

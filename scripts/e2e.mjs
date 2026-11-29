@@ -17,6 +17,8 @@ const BASE = `http://localhost:${PORT}`;
 const root = path.resolve(import.meta.dirname, "..");
 const dbDir = mkdtempSync(path.join(tmpdir(), "easier-e2e-"));
 let log = "";
+/** The Form 990 answers from the invited-client phase, reused by the start-first phase. */
+let savedIntake;
 
 /** Starts the production build. `overrides` change the environment for a second phase on the same database. */
 function start(overrides = {}) {
@@ -57,7 +59,11 @@ async function ready() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class Browser {
-  cookie = "";
+  jar = new Map();
+  /** The Cookie header, session first so `cookie.startsWith("ec_session=")` reads as "signed in". */
+  get cookie() {
+    return [...this.jar].sort(([a], [b]) => (a === "ec_session" ? -1 : b === "ec_session" ? 1 : 0)).map(([k, v]) => `${k}=${v}`).join("; ");
+  }
   /** Stands in for the address the hosting platform reports for the visitor. */
   address = "";
   async request(url, init = {}) {
@@ -66,10 +72,12 @@ class Browser {
       redirect: "manual",
       headers: { ...(init.headers ?? {}), cookie: this.cookie, origin: BASE, ...(this.address ? { "x-forwarded-for": this.address } : {}) },
     });
-    const set = res.headers.get("set-cookie");
-    if (set) {
+    for (const set of res.headers.getSetCookie()) {
       const [pair] = set.split(";");
-      this.cookie = pair.endsWith("=") ? "" : pair;
+      const eq = pair.indexOf("=");
+      const [name, value] = [pair.slice(0, eq), pair.slice(eq + 1)];
+      if (value) this.jar.set(name, value);
+      else this.jar.delete(name);
     }
     return res;
   }
@@ -344,6 +352,7 @@ async function main() {
     no("foreignActivities"),
     ["programPct", "75"], ["managementPct", "15"], ["fundraisingPct", "10"],
   ]);
+  savedIntake = intake;
 
   // Validation error keeps submitted values
   const bad = await alice.submit(intakePage, (f) => !!f.querySelector("input[name=mission]") || !!f.querySelector("textarea[name=mission]"), {
@@ -617,7 +626,13 @@ async function openToThePublic() {
   assert.match(text(home), /Form 990-EZ \$[\d,]+/);
   assert.match(text(home), /Easier Tax.*Opening soon\. We take engagements once the licensed professional who signs the work is named\./);
   assert.match(text(home), /Easier Compliance \(beta\).*Part 120 Compliance Desk/);
-  assert.ok(home.doc.querySelector('a.btn[href="/signup"]'), "no create-account button on the public page");
+  // Products come first and start without an account; account creation is not offered up front.
+  assert.ok(home.doc.querySelector('a.btn[href="/start/part-120"]'), "open line has no Start button");
+  assert.ok(!home.doc.querySelector('a[href="/start/form-990"]'), "closed line offers Start");
+  assert.ok(!home.doc.querySelector('a[href="/signup"]'), "account creation offered before the products");
+  assert.match(text(home), /You see the flat price before you create an account, and you pay after the work is delivered/);
+  assert.match(text(await anon.get("/start/form-990")), /Opening soon/);
+  assert.ok(!(await anon.get("/start/form-990")).doc.querySelector("input[name=orgName]"), "closed line takes answers");
   assert.ok(home.doc.querySelector('a[href="/part-120"]'), "Part 120 page not linked");
   for (const el of home.doc.querySelectorAll(".btn")) assert.ok(el.getAttribute("href") || el.tagName === "BUTTON", "inert .btn");
   assert.equal((await anon.get("/labor-pledge")).status, 200);
@@ -628,7 +643,46 @@ async function openToThePublic() {
   assert.match(text(await anon.submit(home, (f) => !!f.querySelector("select[name=kind]"), { email: "later@shop.com", kind: "small_business" })), /You're on the list/);
   const operators = await anon.get("/part-120");
   assert.doesNotMatch(text(operators), /by invitation/);
-  assert.ok(operators.doc.querySelector('a.btn[href="/signup"]'), "operator page has no way to start");
+  assert.ok(operators.doc.querySelector('a.btn[href="/start/part-120"]'), "operator page has no way to start");
+
+  // Start first, account last (a program): organization → review → account → confirmed email → the desk.
+  {
+    const dep = new Browser();
+    dep.address = "198.51.100.20";
+    assert.match((await dep.get("/start/part-120/review")).url, /\/start\/part-120$/); // nothing saved yet
+    assert.match((await dep.get("/start/continue")).url, /\/signup$/);
+    const startPage = await dep.get("/start/part-120");
+    assert.match(text(startPage), /No account is needed until the last step/);
+    const startForm = (f) => !!f.querySelector("input[name=orgName]");
+    assert.match(text(await dep.submit(startPage, startForm, { orgName: " " })), /Organization name is required/);
+    const review = await dep.submit(startPage, startForm, { orgName: "Ridgeback Air LLC" });
+    assert.match(review.url, /\/start\/part-120\/review$/);
+    assert.match(text(review), /Ridgeback Air LLC.*What happens next.*Nothing is charged/);
+    assert.ok(review.doc.querySelector('a.btn[href="/signup"]'), "review page does not lead to account creation");
+    assert.ok((await dep.get("/start/part-120")).html.includes('value="Ridgeback Air LLC"'), "answers not kept for editing");
+    const signup = await dep.get("/signup");
+    assert.match(text(signup), /Last step\. Your answers for Part 120 Compliance Desk \(Ridgeback Air LLC\) are saved/);
+    const mark = log.length;
+    const made = await dep.submit(signup, signupForm, { name: "Dana Dep", email: "dana@ridgeback.example", password: "a ridgeback passphrase", confirm: "a ridgeback passphrase", accept: true });
+    assert.match(made.url, /\/app\?welcome=1$/);
+    assert.match(text(made), /your answers are saved\. Confirm your email/);
+    assert.match(text(made), /Your saved start.*Part 120 Compliance Desk for Ridgeback Air LLC/);
+    assert.ok(!made.doc.querySelector('a[href="/start/continue"]'), "continue offered before the email was confirmed");
+    assert.match((await dep.get("/start/continue")).url, /\/app$/); // still unconfirmed: nothing is created
+    assert.doesNotMatch(text(await dep.get("/app")), /Open the desk|\/p120\//);
+    await sleep(200);
+    const confirm = log.slice(mark).match(/Sign-in link for dana@ridgeback\.example: (\S+)/)?.[1];
+    assert.ok(confirm, "verification link was not logged");
+    // Confirming from another device still finishes the start: the answers belong to the account now.
+    const phone = new Browser();
+    const desk = await phone.submit(await phone.get(confirm), (f) => !!f.querySelector("input[name=token]"));
+    assert.match(desk.url, /\/p120\/[0-9a-f-]{36}$/);
+    assert.match(text(desk), /Start the program/);
+    const after = await phone.get("/app");
+    assert.match(text(after), /Ridgeback Air LLC/);
+    assert.doesNotMatch(text(after), /Your saved start/);
+    assert.match((await phone.get("/start/continue")).url, /\/app$/); // nothing left to claim
+  }
 
   // Anyone can register. Nothing can be stored until the address is confirmed.
   const pat = new Browser();
@@ -687,6 +741,54 @@ async function openToThePublic() {
     if (i < 10) assert.match(last.url, /\/app\?welcome=1$/, `sign-up ${i} was refused`);
   }
   assert.match(text(last), /Too many requests from this network/);
+
+  await startFirstProduct();
+}
+
+/** Third phase: open, with a preparer named, so a priced product can be started without an account. */
+async function startFirstProduct() {
+  process.kill(-server.pid, "SIGKILL");
+  await sleep(500);
+  log = "";
+  server = start({ SITE_ACCESS: "open", ACCESS_EMAILS: "" });
+  await ready();
+  const signupForm = (f) => !!f.querySelector("input[name=name]") && !!f.querySelector("input[name=confirm]");
+  const startForm = (f) => !!f.querySelector("input[name=orgName]");
+
+  const v = new Browser();
+  v.address = "198.51.100.30";
+  const home = await v.get("/");
+  assert.ok(home.doc.querySelector('a.btn[href="/start/form-990"]'), "Form 990 has no Start button");
+  const startPage = await v.get("/start/form-990");
+  assert.match(text(startPage), /Answer these questions to see your flat price/);
+  // A bad answer returns the form with what was typed; nothing is saved.
+  const bad = await v.submit(startPage, startForm, { ...savedIntake, orgName: "Harbor Arts Collective", ein: "12" });
+  assert.match(text(bad), /EIN must have 9 digits/);
+  const review = await v.submit(startPage, startForm, { ...savedIntake, orgName: "Harbor Arts Collective", period: "2025-06-30" });
+  assert.match(review.url, /\/start\/form-990\/review$/);
+  assert.match(text(review), /Your price.*\$[\d,]+.*Labor Pledge/);
+  assert.match(text(review), /Payment comes last: we invoice the price above after delivery/);
+  assert.ok(!v.cookie.includes("ec_session="), "a session exists before account creation");
+
+  const mark = log.length;
+  const made = await v.submit(await v.get("/signup"), signupForm, { name: "Hana Harbor", email: "hana@harbor.example", password: "a harbor passphrase", confirm: "a harbor passphrase", accept: true });
+  assert.match(text(made), /Your saved start.*for Harbor Arts Collective/);
+  await sleep(200);
+  const confirm = log.slice(mark).match(/Sign-in link for hana@harbor\.example: (\S+)/)?.[1];
+  assert.ok(confirm, "verification link was not logged");
+  const engagement = await v.submit(await v.get(confirm), (f) => !!f.querySelector("input[name=token]"));
+  assert.match(engagement.url, /\/engagements\/[0-9a-f-]{36}$/);
+  assert.match(text(engagement), /Harbor Arts Collective/);
+  assert.match(text(engagement), /Awaiting documents/);
+  assert.ok(engagement.doc.querySelector("input[type=file]"), "the account's first page is not document upload");
+  assert.doesNotMatch(text(await v.get("/app")), /Your saved start/);
+
+  // An existing account can finish a start by signing in at the last step.
+  const w = new Browser();
+  w.address = "198.51.100.31";
+  await w.submit(await w.get("/start/part-120"), startForm, { orgName: "Harbor Flight Ops" });
+  const signedIn = await w.submit(await w.get("/login"), passwordForm, { email: "hana@harbor.example", password: "a harbor passphrase" });
+  assert.match(signedIn.url, /\/p120\/[0-9a-f-]{36}$/);
 }
 
 const stop = (code) => {
@@ -700,7 +802,7 @@ const stop = (code) => {
 setTimeout(() => {
   console.error("E2E timed out\n--- server log ---\n" + log.slice(-4000));
   stop(1);
-}, 240_000).unref();
+}, 420_000).unref();
 
 main()
   .then(() => stop(0))

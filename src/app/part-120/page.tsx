@@ -70,10 +70,10 @@ export default async function Part120Page({ searchParams }: { searchParams: Prom
             <p className="mb-4 text-sm">
               {actor
                 ? "Open the desk from your organization page. Your designated employer representative accepts the program terms at enrollment."
-                : "Create an account, add your organization, and open the desk from its page. Your designated employer representative accepts the program terms at enrollment."}
+                : "Tell us your organization, then create an account as the last step. Your designated employer representative accepts the program terms at enrollment."}
             </p>
-            <Link href={actor ? "/app" : "/signup"} className={buttonClass("primary")}>
-              {actor ? "Your organizations" : "Create an account"}
+            <Link href={actor ? "/app" : "/start/part-120"} className={buttonClass("primary")}>
+              {actor ? "Your organizations" : "Start"}
             </Link>
           </Card>
         )}

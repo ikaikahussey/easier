@@ -59,9 +59,6 @@ export function Shell({ actor, hero, children }: { actor?: Actor; hero?: ReactNo
                   <Link href="/labor-pledge" className="nav-link">
                     Labor Pledge
                   </Link>
-                  <Link href="/signup" className="nav-link">
-                    Create account
-                  </Link>
                 </>
               )}
               <Link href="/login" className={buttonClass("quiet")}>

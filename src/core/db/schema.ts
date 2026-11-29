@@ -91,6 +91,23 @@ export const throttleEvents = pgTable("throttle_events", {
   createdAt: createdAt(),
 });
 
+/**
+ * Answers a visitor entered before creating an account. Sealed under the master key, found by
+ * the hash of a token held in the visitor's cookie, attached to the user at sign-up, and turned
+ * into an organization (and engagement) once the account may onboard. System access only.
+ */
+export const startDrafts = pgTable("start_drafts", {
+  id: id(),
+  tokenHash: text("token_hash").notNull().unique(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+  /** Set once the organization exists, so a retried claim does not create it twice. */
+  orgId: uuid("org_id"),
+  slug: text("slug").notNull(),
+  payloadEnc: text("payload_enc").notNull(),
+  createdAt: createdAt(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
 /** Launch waitlist. System access only: the restricted app role has no grant on this table. */
 export const waitlist = pgTable("waitlist", {
   email: text("email").primaryKey(),

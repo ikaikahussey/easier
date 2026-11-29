@@ -24,24 +24,15 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
   const { joined, error } = await searchParams;
   // Before launch the public sees the teaser. Once the site is open, visitors and signed-in users see the same page.
   if (!actor && !siteIsOpen()) return <Teaser joined={joined} error={error} />;
-  const start = actor ? "/app" : "/signup";
-  const anyProductOpen = PRODUCTS.some((p) => productStatus(p).open);
+  // Products come first and each one starts without an account. A signed-in client starts from their organizations.
+  const startHref = (slug: string) => (actor ? "/app" : `/start/${slug}`);
   const hero = (
-    <section className="mx-auto max-w-6xl px-4 pb-12 pt-6 sm:pt-10" aria-labelledby="hero">
+    <section className="mx-auto max-w-6xl px-4 pb-8 pt-6 sm:pt-10" aria-labelledby="hero">
       <Headline />
-      <p className="kicker mt-6 text-sm sm:text-base">Form 990 • Monthly books • Flat prices</p>
       <p className="mt-4 max-w-[60ch] text-[17px] text-on-bg">
-        Software prepares your nonprofit&apos;s annual return and monthly books. A licensed professional reviews and signs
-        every return. You pay a published flat price, a fraction of what a traditional firm charges.
+        Pick a service and answer its questions. You see the flat price before you create an account, and you pay after the
+        work is delivered.
       </p>
-      <div className="mt-7 flex flex-wrap items-center gap-5">
-        <Link href={start} className={buttonClass("primary")}>
-          {actor ? (anyProductOpen ? "Start your return" : "Your organizations") : "Create an account"}
-        </Link>
-        <Link href="/labor-pledge" className="nav-link underline!">
-          Read the Labor Pledge
-        </Link>
-      </div>
     </section>
   );
 
@@ -56,7 +47,15 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
               <p className="mt-2 text-sm">{p.tagline}</p>
               <p className="mt-3 text-sm font-bold">{FROM[p.slug]}</p>
               <p className="mt-1 text-xs text-muted">Signed by: {p.reviewerCredentials.join(", ")}</p>
-              {!status.open && <p className="mt-3 border-l-4 border-shadow bg-accent-soft px-3 py-2 text-sm">{status.reason}</p>}
+              {status.open ? (
+                <p className="mt-4">
+                  <Link href={startHref(p.slug)} className={buttonClass("primary")}>
+                    Start
+                  </Link>
+                </p>
+              ) : (
+                <p className="mt-3 border-l-4 border-shadow bg-accent-soft px-3 py-2 text-sm">{status.reason}</p>
+              )}
             </Card>
           );
         })}
@@ -65,9 +64,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
             <h2 className="text-2xl">{p.name}</h2>
             <p className="mt-2 text-sm">{p.tagline}</p>
             <p className="mt-3 text-sm font-bold">
-              {actor ? "Open it from your organization page" : <Link href="/part-120">What the desk does</Link>}
+              <Link href="/part-120">What the desk does</Link>
             </p>
             <p className="mt-1 text-xs text-muted">Signed by: {p.signedBy}</p>
+            <p className="mt-4">
+              <Link href={startHref(p.slug)} className={buttonClass("primary")}>
+                Start
+              </Link>
+            </p>
           </Card>
         ))}
       </div>
@@ -91,7 +95,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
       <Card title="How it works">
         <ol className="list-decimal space-y-2 pl-6 text-sm">
           <li>
-            <b>Upload your books.</b> Export a trial balance from QuickBooks, Xero, or Aplos. Accounts are classified to IRS
+            <b>Start with the service.</b> Answer its questions and see your flat price. No account is needed yet.
+          </li>
+          <li>
+            <b>Create your account, then upload your books.</b> Export a trial balance from QuickBooks, Xero, or Aplos. Accounts are classified to IRS
             lines, totals are tied out, and required schedules are identified.
           </li>
           <li>
@@ -101,6 +108,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
           <li>
             <b>Your data stays yours.</b> Each client&apos;s records are encrypted with their own key and walled off at the
             database. Reviewers see only the work assigned to them.
+          </li>
+          <li>
+            <b>Pay last.</b> We invoice the flat price after the signed work is delivered.
           </li>
         </ol>
       </Card>

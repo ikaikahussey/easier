@@ -35,6 +35,8 @@ import { CryptoError } from "@/core/crypto";
 import { getProduct } from "@/products";
 import { endSession, requireActor, requireAdmin, requireStaff, startSession } from "@/ui/session";
 import { HOUR, limit } from "@/ui/throttle";
+import { attachStartDraft, discardStartDraft } from "@/start";
+import { clearStartToken, pendingStart, startToken } from "@/ui/start-cookie";
 
 const str = (fd: FormData, k: string) => {
   const v = fd.get(k);
@@ -86,6 +88,16 @@ function linkUrl(token: string): string {
 
 const home = (role: string) => (role === "client" ? "/app" : "/review");
 
+/** True when a client has answers saved from the start-first journey waiting to be finished. */
+const resuming = async (actor: { id: string; role: string }) => actor.role === "client" && !!(await pendingStart(actor.id));
+
+export async function discardStartAction() {
+  const actor = await requireActor();
+  await attempt("/app", async () => {
+    await discardStartDraft(actor.id);
+  });
+}
+
 export async function signUpAction(fd: FormData) {
   let result;
   try {
@@ -99,6 +111,11 @@ export async function signUpAction(fd: FormData) {
   if (!result) redirect("/signup?pending=1"); // Existing account or no access yet: same response.
   await startSession(result.actor.id);
   await sendLoginLink(result.actor.email, linkUrl(result.token), "verify");
+  // Arriving from the start-first journey: attach the saved answers to the new account.
+  if (await resuming(result.actor)) {
+    await attachStartDraft((await startToken())!, result.actor.id);
+    await clearStartToken();
+  }
   redirect(`${home(result.actor.role)}?welcome=1`);
 }
 
@@ -117,6 +134,7 @@ export async function acceptSiteTermsAction(fd: FormData) {
   await attempt("/app", async () => {
     if (!fd.get("accept")) throw new ValidationError(["Check the box to accept"]);
     await acceptSiteTerms(actor.id, str(fd, "termsHash"));
+    if (await resuming(actor)) return "/start/continue";
   });
 }
 
@@ -135,6 +153,7 @@ export async function verifyLoginAction(fd: FormData) {
   await startSession(actor.id, { viaLink: true });
   // An emailed link is how a password is first set or reset, so send the user there when they have none.
   if (!(await hasPassword(actor.id))) redirect("/account/password?setup=1");
+  if (await resuming(actor)) redirect("/start/continue");
   redirect(`${home(actor.role)}?verified=1`);
 }
 
@@ -148,6 +167,7 @@ export async function passwordLoginAction(fd: FormData) {
   }
   if (!actor) redirect("/login?error=" + encodeURIComponent("Email or password is incorrect. You can also request an emailed sign-in link."));
   await startSession(actor.id);
+  if (await resuming(actor)) redirect("/start/continue");
   redirect(actor.role === "client" ? "/app" : "/review");
 }
 

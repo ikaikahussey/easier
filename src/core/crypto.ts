@@ -51,6 +51,16 @@ function decrypt(key: Buffer, sealed: string, aad: string): Buffer {
 
 export const newDataKey = () => randomBytes(32);
 
+/**
+ * Seals a record that belongs to no organization yet (answers saved before an account exists)
+ * under the master key. `context` binds the ciphertext to its row.
+ */
+export const sealSystem = (value: unknown, context: string, master = masterKey()) =>
+  encrypt(master, Buffer.from(JSON.stringify(value)), `system:${context}`);
+
+export const openSystem = <T>(sealed: string, context: string, master = masterKey()): T =>
+  JSON.parse(decrypt(master, sealed, `system:${context}`).toString("utf8")) as T;
+
 export const wrapKey = (dataKey: Buffer, orgId: string, master = masterKey()) => encrypt(master, dataKey, `org-key:${orgId}`);
 
 export const unwrapKey = (wrapped: string, orgId: string, master = masterKey()) => decrypt(master, wrapped, `org-key:${orgId}`);

@@ -124,6 +124,8 @@ Isolation is enforced in independent layers:
 
 **Open to the public (`SITE_ACCESS=open`).** Anyone can create an account. `/` becomes the public page: each line with its price and whether it is taking customers, the Labor Pledge, and a create-account button. `/labor-pledge` is public, and `/part-120` invites operators to start instead of asking them to request access.
 
+**Start first, account last.** In open mode the home page leads with the products, each with a Start button. `/start/<slug>` takes the organization and the service's questions with no account, `/start/<slug>/review` shows the flat price and what happens next, and creating the account is the last step. The answers wait in `start_drafts`: sealed under the master key, found by the hash of a token in the visitor's `ec_start` cookie, kept 14 days. Sign-up (or signing in to an existing account) attaches the draft to the user, so the confirmation link can be opened on another device. `/start/continue` turns it into an organization and, for a product, an engagement once the email is confirmed and the terms are accepted, and lands on document upload or the program desk. No document is uploaded, no AI runs, and no organization exists before that point. Payment is not collected in the app: the pages and the terms say the fee is invoiced after the signed work is delivered. See `src/start.ts`.
+
 What opening does not relax:
 
 - **A line only takes customers it can serve.** A product with engagement terms is closed until `PREPARER_OF_RECORD` names the licensed signer: the public page says "opening soon", the organization page offers no start link, and `createEngagement` refuses. A program follows its own switch (`P120_ENABLED`). See `src/core/launch.ts` and `src/launch.ts`.
@@ -160,8 +162,9 @@ npm run check      # typecheck → unit/integration tests → production build �
 - `tests/services.test.ts`: full lifecycle plus tenant isolation against real Postgres (PGlite) with RLS, and pilot operations (consents, credentials, review time, e-filing record, invoices, metrics).
 - `tests/part120.test.ts`: Part 120 rules: clearance gate, draw planning, event clocks, reports, retention, annual report, self-audit.
 - `tests/part120-services.test.ts`: Part 120 lifecycle against real Postgres (PGlite) with RLS, including denial to other tenants and to staff.
+- `tests/start.test.ts`: saved starts: encryption, validation, claiming, retries, expiry, and isolation between accounts.
 - `tests/launch.test.ts`: launch checks, line availability, and the site terms hash.
-- `scripts/e2e.mjs`: drives the production build through plain HTML forms (no JavaScript) for sign-in, intake, upload, engagement terms, AI draft, reviewer claim, reclassify, credential verification, approve, e-filing record, keying sheet, and invoice, plus cross-tenant 404s. A second phase restarts the server with `SITE_ACCESS=open` and no preparer: the public page, sign-up through email confirmation and terms, closed lines, the readiness panel, and the sign-up throttle.
+- `scripts/e2e.mjs`: drives the production build through plain HTML forms (no JavaScript) for sign-in, intake, upload, engagement terms, AI draft, reviewer claim, reclassify, credential verification, approve, e-filing record, keying sheet, and invoice, plus cross-tenant 404s. A second phase restarts the server with `SITE_ACCESS=open` and no preparer: the public page, sign-up through email confirmation and terms, closed lines, the readiness panel, the sign-up throttle, and the start-first journey for a program. A third phase names a preparer and runs it for a priced product through to document upload.
 
 ## Deploying (Vercel + Neon)
 
