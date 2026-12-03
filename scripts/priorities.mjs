@@ -41,7 +41,7 @@ const LINES = {
   part120: { name: "Part 120 Compliance Desk", net: 12, months: 2, moat: 3, p: 0.5, note: "8 certificates x ~$1,500; no licensed reviewer needed" },
   books: { name: "Easier Books (monthly close)", net: 20, months: 4, moat: 2, p: 0.4, note: "shares Tax's reviewer gate; recurring" },
   payroll: { name: "Easier Payroll", net: 10, months: 3, moat: 1, p: 0.2, note: "unmerged; no deposits or filings; wrong withholding is direct liability" },
-  comms: { name: "Easier Comms (builder platform)", net: 5, months: 6, moat: 1, p: 0.2, note: "concept stage" },
+  comms: { name: "Easier Comms (builder platform)", net: 5, months: 6, moat: 1, p: 0.2, note: "Comms, Pay, Data built; first project is the founder's cafe; no outside customer" },
   marketing: { name: "Marketing agency", net: 5, months: 6, moat: 1, p: 0.2, note: "concept stage" },
 };
 
@@ -66,6 +66,9 @@ const ITEMS = [
   { id: "p120-packet", kind: "gate", lines: ["part120"], days: 0.3, owner: "agent", what: "Part 120: review packet listing every rule value, citation, and open question" },
   { id: "p120-rates", kind: "gate", lines: ["part120"], days: 0.1, owner: "agent", deadline: "2027-01-01", lead: 7, what: "Part 120: load 2027 random testing rates when the FAA publishes them" },
   { id: "payroll-tables", kind: "gate", lines: ["payroll"], days: 2, owner: "agent", deadline: "2027-01-01", lead: 14, what: "Payroll: 2027 federal and Hawaii tables; confirm TDI and UI with DLIR" },
+  { id: "stack-stripe", kind: "gate", lines: ["comms"], days: 1, owner: "founder", what: "Stack: Stripe's agreement to charge for other businesses (Connect), before any project that is not the founder's own" },
+  { id: "stack-10dlc", kind: "gate", lines: ["comms"], days: 1, owner: "founder", what: "Stack: carrier registration (A2P 10DLC) for each brand that texts" },
+  { id: "stack-terms", kind: "gate", lines: ["comms"], days: 2, owner: "outside", what: "Stack: terms of service and acceptable-use policy for Comms, Pay, and Data" },
   { id: "p120-page", kind: "demand", lines: ["part120"], days: 0.5, owner: "agent", what: "Part 120: operator page with an access request form" },
   { id: "tax-outreach", kind: "revenue", lines: ["tax"], days: 5, owner: "founder", what: "Season-one outreach to calendar-year nonprofits (returns due May 17, 2027)" },
   { id: "p120-outreach", kind: "revenue", lines: ["part120"], days: 3, owner: "founder", what: "Part 120: three to five design-partner operators; approach two administrators about wholesale" },

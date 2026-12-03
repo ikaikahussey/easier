@@ -75,6 +75,16 @@ export class OrgVault {
   }
 }
 
+/**
+ * Sealing for system-owned records that belong to no organization (Easier Stack projects).
+ * `context` names the owner and record, e.g. "stack:<projectId>:message".
+ */
+export const sealSystem = (value: unknown, context: string, master = masterKey()) =>
+  encrypt(master, Buffer.from(JSON.stringify(value)), `system:${context}`);
+
+export const openSystem = <T = unknown>(sealed: string, context: string, master = masterKey()): T =>
+  JSON.parse(decrypt(master, sealed, `system:${context}`).toString("utf8")) as T;
+
 export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** HMAC-signed tokens for session cookies. */

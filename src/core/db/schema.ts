@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   foreignKey,
   index,
@@ -279,3 +280,178 @@ export const p120Log = pgTable(
   },
   (t) => [index("p120_log_org_idx").on(t.orgId, t.createdAt)],
 );
+
+// ── Easier Stack (Comms, Pay, Data) ──────────────────────────────────────────
+// System access only (no grant to easier_app); every query is scoped by projectId.
+
+const micros = (name: string) => bigint(name, { mode: "number" }).notNull().default(0);
+
+export const stackProjects = pgTable("stack_projects", {
+  id: id(),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  ownerUserId: uuid("owner_user_id")
+    .notNull()
+    .references(() => users.id),
+  /** Comms spending stops here each calendar month (UTC). */
+  monthlyCapCents: integer("monthly_cap_cents").notNull().default(2500),
+  timeZone: text("time_zone").notNull().default("Pacific/Honolulu"),
+  /** The project's texting number, E.164. Must be on the Stack carrier account. */
+  smsFrom: text("sms_from"),
+  /** The project's sender, e.g. "Cafe <orders@example.com>". The domain must be verified with the Stack sender. */
+  emailFrom: text("email_from"),
+  /** Printed in the footer of every email broadcast (CAN-SPAM). */
+  postalAddress: text("postal_address"),
+  /** Receives a POST when a checkout is paid or expires. The app confirms by fetching the checkout. */
+  webhookUrl: text("webhook_url"),
+  /** The project's own Stripe account (acct_...). Null: charges run on the Stack Stripe account. */
+  stripeAccount: text("stripe_account"),
+  createdAt: createdAt(),
+});
+
+export const stackKeys = pgTable("stack_keys", {
+  id: id(),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => stackProjects.id),
+  keyHash: text("key_hash").notNull().unique(),
+  hint: text("hint").notNull(),
+  createdBy: uuid("created_by")
+    .notNull()
+    .references(() => users.id),
+  createdAt: createdAt(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+});
+
+export const stackTemplates = pgTable(
+  "stack_templates",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => stackProjects.id),
+    name: text("name").notNull(),
+    channel: text("channel", { enum: ["sms", "email"] }).notNull(),
+    subject: text("subject"),
+    body: text("body").notNull(),
+    status: text("status", { enum: ["pending", "approved", "rejected"] }).notNull().default("pending"),
+    decidedBy: uuid("decided_by").references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("stack_templates_project_name").on(t.projectId, t.name)],
+);
+
+export const stackBatches = pgTable(
+  "stack_batches",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => stackProjects.id),
+    kind: text("kind", { enum: ["single", "broadcast"] }).notNull(),
+    channel: text("channel", { enum: ["sms", "email"] }).notNull(),
+    label: text("label").notNull(),
+    status: text("status", { enum: ["pending", "approved", "rejected", "expired"] }).notNull().default("pending"),
+    idempotencyKey: text("idempotency_key"),
+    total: integer("total").notNull().default(0),
+    costMicros: micros("cost_micros"),
+    /** Sealed { subject, body } of the first message, shown to the approver. */
+    sampleEnc: text("sample_enc").notNull(),
+    decidedBy: uuid("decided_by").references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("stack_batches_project_idem").on(t.projectId, t.idempotencyKey), index("stack_batches_status_idx").on(t.status, t.createdAt)],
+);
+
+export const stackMessages = pgTable(
+  "stack_messages",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => stackProjects.id),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => stackBatches.id),
+    channel: text("channel", { enum: ["sms", "email"] }).notNull(),
+    toHash: text("to_hash").notNull(),
+    /** Sealed { to, subject, body }. */
+    payloadEnc: text("payload_enc").notNull(),
+    status: text("status", { enum: ["pending", "queued", "sending", "sent", "failed", "held", "suppressed", "rejected"] })
+      .notNull()
+      .default("pending"),
+    segments: integer("segments").notNull().default(1),
+    costMicros: micros("cost_micros"),
+    providerId: text("provider_id"),
+    error: text("error"),
+    createdAt: createdAt(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [index("stack_messages_batch_idx").on(t.batchId), index("stack_messages_status_idx").on(t.status, t.createdAt)],
+);
+
+export const stackSuppressions = pgTable(
+  "stack_suppressions",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => stackProjects.id),
+    channel: text("channel", { enum: ["sms", "email"] }).notNull(),
+    addressHash: text("address_hash").notNull(),
+    reason: text("reason").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ name: "stack_suppressions_pk", columns: [t.projectId, t.channel, t.addressHash] })],
+);
+
+export const stackUsage = pgTable(
+  "stack_usage",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => stackProjects.id),
+    kind: text("kind", { enum: ["email", "sms", "pay_fee"] }).notNull(),
+    quantity: integer("quantity").notNull(),
+    costMicros: bigint("cost_micros", { mode: "number" }).notNull(),
+    ref: text("ref"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("stack_usage_project_created").on(t.projectId, t.createdAt)],
+);
+
+export const stackCheckouts = pgTable(
+  "stack_checkouts",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => stackProjects.id),
+    /** The app's own id for the purchase; one checkout per reference. */
+    reference: text("reference").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull().default("usd"),
+    status: text("status", { enum: ["open", "paid", "expired"] }).notNull().default("open"),
+    stripeSessionId: text("stripe_session_id").unique(),
+    url: text("url"),
+    metadata: jsonb("metadata").$type<Record<string, string>>().notNull().default({}),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    notifiedAt: timestamp("notified_at", { withTimezone: true }),
+  },
+  (t) => [unique("stack_checkouts_project_reference").on(t.projectId, t.reference)],
+);
+
+export const stackDatabases = pgTable("stack_databases", {
+  projectId: uuid("project_id")
+    .primaryKey()
+    .references(() => stackProjects.id),
+  neonProjectId: text("neon_project_id").notNull(),
+  /** Sealed connection string. */
+  uriEnc: text("uri_enc").notNull(),
+  createdAt: createdAt(),
+});

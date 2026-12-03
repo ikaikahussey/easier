@@ -29,6 +29,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     <Shell actor={actor}>
       <PageTitle kicker="Pilot operations">Admin</PageTitle>
       <Notice error={error} />
+      <p className="mb-6 text-sm">
+        <Link href="/admin/stack" className="font-bold underline">
+          Easier Stack
+        </Link>
+        : projects, keys, and messages waiting for approval.
+      </p>
 
       <Card
         title="Launch readiness"

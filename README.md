@@ -69,6 +69,28 @@ What the November 2026 pilot needs to run real engagements:
 
 **Classification pipeline:** reviewer override → keyword rule → AI (validated against the account type) → catch-all line flagged for review. AI outputs are cached per draft by input hash, so reviewer edits do not trigger new model calls unless an AI input changed. Without `ANTHROPIC_API_KEY`, deterministic fallbacks run and unmatched accounts are routed to the reviewer.
 
+## Easier Stack (Comms, Pay, Data)
+
+App plumbing for other apps: texting and email, payments, and a database, behind one project key. Code is in `src/stack/`; the API is one catch-all route, `/api/stack/v1/*` (`src/stack/http.ts` lists every endpoint). An admin manages projects, keys, and approvals at `/admin/stack`. The first project is the Kalihi Valley Station pre-order site.
+
+| Product | What it does | Vendor behind it | Price recorded |
+| --- | --- | --- | --- |
+| Easier Comms | Email and US texting from the project's own sender and number | Resend, Twilio | $0.60 per 1,000 emails; $0.015 per text segment |
+| Easier Pay | Stripe Checkout payment pages | Stripe | 0.1% per charge |
+| Easier Data | One Postgres per project | Neon | not set |
+
+Rules the code enforces:
+
+- **A person approves before anything goes out.** A broadcast (one message to many) is approved each time, with the exact text shown. A single message goes without a second look only when it uses a template whose wording a person approved; changing the wording sends it back. Unanswered approvals expire after 72 hours.
+- **Every project has a monthly cap** on email and texting. At the cap, messages are held, not dropped; raise the cap and release them. Pay fees are recorded but never capped.
+- **Opt-outs.** STOP replies (Twilio webhook, signature checked) and the unsubscribe link in every email broadcast suppress the address. Email broadcasts carry the project's mailing address and `List-Unsubscribe` headers. Text broadcasts get "Reply STOP to opt out." and start only between 8 a.m. and 9 p.m. project time.
+- **Payment state comes from Stripe.** A checkout is marked paid on a signed Stripe event, or when the app fetches it and Stripe says it is paid. The POST to the app's webhook address is unsigned and is only a prompt to fetch.
+- **Walls.** Stack tables have no grant to `easier_app`; every query is scoped by project. Message recipients and text, and database connection strings, are sealed with the master key. Project keys are stored as hashes.
+
+Not built: Easier AI, Easier Portfolio, self-serve sign-up, invoicing of usage, refunds, delivery receipts, rate limits on the API, a Connect webhook for projects on their own Stripe account, and sub-daily retries (the daily job at `/api/stack/cron` is the only background work; approving a broadcast sends it within that request).
+
+Open risks, also listed in `scripts/priorities.mjs`: charging for another business on the Stack Stripe account needs Stripe's agreement (Connect is the supported route); sending texts for another business needs carrier registration (A2P 10DLC) per brand; the terms of service do not yet cover Stack.
+
 ## Part 120 Compliance Desk
 
 An ongoing compliance program for employers with an FAA drug and alcohol testing program (14 CFR part 120, with procedures from 49 CFR part 40). It is off unless `P120_ENABLED=1`. When on, it is listed on the signed-in home page and each organization page links to `/p120/{orgId}`. Programs are registered in `src/programs/index.ts`, the counterpart of the product registry.
