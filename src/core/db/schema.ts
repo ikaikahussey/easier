@@ -279,3 +279,50 @@ export const p120Log = pgTable(
   },
   (t) => [index("p120_log_org_idx").on(t.orgId, t.createdAt)],
 );
+
+// ── Part 135 Currency Desk ───────────────────────────────────────────────────
+// Each pilot's checks, training and medical with their due dates. Members of the operator's
+// organization are the only readers and writers. See drizzle/0010_part135.sql.
+
+export const p135Programs = pgTable("p135_programs", {
+  orgId: uuid("org_id")
+    .primaryKey()
+    .references(() => organizations.id),
+  timeZone: text("time_zone").notNull(),
+  createdBy: uuid("created_by")
+    .notNull()
+    .references(() => users.id),
+  createdAt: createdAt(),
+});
+
+/** One sealed row per pilot or operator-defined tracked item. Archived, never deleted. */
+export const p135Records = pgTable(
+  "p135_records",
+  {
+    id: id(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => p135Programs.orgId),
+    kind: text("kind").notNull(),
+    dataEnc: text("data_enc").notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("p135_records_org_kind_idx").on(t.orgId, t.kind)],
+);
+
+/** Append-only log of every change to the desk. */
+export const p135Log = pgTable(
+  "p135_log",
+  {
+    id: id(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => p135Programs.orgId),
+    actorId: uuid("actor_id").references(() => users.id),
+    type: text("type").notNull(),
+    payloadEnc: text("payload_enc"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("p135_log_org_idx").on(t.orgId, t.createdAt)],
+);

@@ -133,7 +133,7 @@ export function launchChecks(env: Env = process.env, inputs: LaunchInputs = { op
       inputs.openLines.length > 0,
       true,
       `Open: ${inputs.openLines.join(", ")}.`,
-      "No line is open. Set PREPARER_OF_RECORD (Tax, Books) or P120_ENABLED=1 (Part 120).",
+      "No line is open. Set PREPARER_OF_RECORD (Tax, Books), P120_ENABLED=1 (Part 120) or P135_ENABLED=1 (Part 135).",
     ),
     check(
       "preparer",

@@ -1,4 +1,5 @@
 import { part120Enabled } from "./part-120/service";
+import { part135Enabled } from "./part-135/service";
 
 /**
  * Programs are ongoing compliance desks an organization runs itself. Unlike products
@@ -15,6 +16,8 @@ export interface ProgramDefinition {
   signedBy: string;
   status: "live" | "beta";
   href: (orgId: string) => string;
+  /** A public page that describes the program, when it has one. */
+  publicHref?: string;
   enabled: () => boolean;
 }
 
@@ -27,7 +30,18 @@ export const PROGRAMS: ProgramDefinition[] = [
     signedBy: "your own designated employer representative",
     status: "beta",
     href: (orgId) => `/p120/${orgId}`,
+    publicHref: "/part-120",
     enabled: part120Enabled,
+  },
+  {
+    slug: "part-135",
+    line: "Easier Compliance",
+    name: "Part 135 Currency Desk",
+    tagline: "Track each pilot's checks, recurrent training and medical: what is overdue, in its grace month, or due next.",
+    signedBy: "your own director of operations or chief pilot",
+    status: "beta",
+    href: (orgId) => `/p135/${orgId}`,
+    enabled: part135Enabled,
   },
 ];
 
