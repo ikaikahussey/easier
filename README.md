@@ -31,6 +31,7 @@ src/core/            product-agnostic platform
 src/domains/nonprofit  990-keyed line catalog shared by Books and Form 990
 src/programs/        ongoing compliance programs (not engagements)
   part-120/          FAA drug and alcohol testing program desk: types, rules, service
+  part-135/          pilot checks, training and medical due dates: rules, service
 src/products/        form-990, books, and the registry (index.ts)
   form-990/parts/      core-form parts: heading, IV (checklist), V, VI, VII, XI–XII
   form-990/schedules/  one module per IRS schedule (A, B, C, D, E, F, G, I, J, L, M, N, R): intake, computation, rules, worksheet
@@ -103,6 +104,30 @@ It is a program, not a product: there is no engagement, quote, draft, or reviewe
 
 **Not built:** document intake (custody forms, review officer letters), follow-up test schedules from a substance abuse professional's plan, accidents involving several employees in one entry, API tokens for scheduling systems, deletion of records past retention, and transfer of the DER role.
 
+## Part 135 Currency Desk
+
+An ongoing program for operators under 14 CFR part 135: each pilot's checks, recurrent training and medical with their due dates. It is off unless `P135_ENABLED=1`. When on, it is listed on the signed-in home page and each organization page links to `/p135/{orgId}`. It began as the Onefile due-date tracker and was brought into Easier Compliance in December 2026.
+
+Like Part 120 it is a program, not a product: no engagement, quote, draft, or reviewer. The operator's own people enter the dates, and the operator's director of operations or chief pilot stays responsible for crew currency.
+
+| Section | What it does |
+| --- | --- |
+| Summary | Counts of items overdue, in the grace month, due in 30 days, due in 31 to 90 days, and not recorded |
+| Due next | Every item with a due date, earliest first; `due-list.csv` for a spreadsheet or scheduling system |
+| Pilots | One file per pilot; record a completion date, a due-date override, or not applicable |
+| Tracked items | The built-in items plus up to 20 of the operator's own, each with an interval in calendar months |
+
+**Rules** live in `src/programs/part-135/rules.ts` as pure functions with their citations. **The intervals were entered from memory of the regulations in December 2026 and have not been checked against the current text or by a Part 135 practitioner.** Do that before inviting an outside operator.
+
+- 135.293(a) knowledge test and 135.293(b) competency check: 12 calendar months. 135.297 instrument proficiency check: 6. 135.299 line check: 12. Recurrent training (135.351): 12. The 297 and 299 items apply to pilots in command.
+- A due date is the last day of the month. Checks and training get one grace month (135.301(a), 135.323(b)).
+- Completing an item early or in the grace month normally keeps the original due month. The desk does not infer that: the operator enters the month as a due-date override.
+- A medical certificate is a fixed expiry date the operator enters.
+
+**Data.** `p135_programs` holds the time zone. `p135_records` holds one row per pilot or operator-defined item, sealed with the organization's key and bound to its kind and id. `p135_log` is append-only. Row-level security admits organization members only; staff have no policy. The restricted role cannot delete records, change the log, or change the program row, so pilots and items are archived instead of deleted.
+
+**Not built:** terms of use specific to the desk, base-month inference, PRD reporting, training-record documents, reminders by email or text, import from a spreadsheet, and API access for scheduling systems.
+
 ## Priorities
 
 `node scripts/priorities.mjs` ranks the open work. It applies the order risk, then revenue, then moat, with risk treated as a gate on each service line (ranked by the value of what it unblocks), moat as a multiplier on revenue, and deadlines with lead time pulled forward. The line and item estimates at the top of the script are entered by hand; edit them and rerun.
@@ -160,6 +185,7 @@ npm run check      # typecheck → unit/integration tests → production build �
 - `tests/services.test.ts`: full lifecycle plus tenant isolation against real Postgres (PGlite) with RLS, and pilot operations (consents, credentials, review time, e-filing record, invoices, metrics).
 - `tests/part120.test.ts`: Part 120 rules: clearance gate, draw planning, event clocks, reports, retention, annual report, self-audit.
 - `tests/part120-services.test.ts`: Part 120 lifecycle against real Postgres (PGlite) with RLS, including denial to other tenants and to staff.
+- `tests/part135.test.ts`, `tests/part135-services.test.ts`: Part 135 due dates, grace months, the board and the export; the desk's lifecycle against real Postgres (PGlite) with RLS, including denial to other tenants and to staff.
 - `tests/launch.test.ts`: launch checks, line availability, and the site terms hash.
 - `scripts/e2e.mjs`: drives the production build through plain HTML forms (no JavaScript) for sign-in, intake, upload, engagement terms, AI draft, reviewer claim, reclassify, credential verification, approve, e-filing record, keying sheet, and invoice, plus cross-tenant 404s. A second phase restarts the server with `SITE_ACCESS=open` and no preparer: the public page, sign-up through email confirmation and terms, closed lines, the readiness panel, and the sign-up throttle.
 

@@ -37,6 +37,7 @@ function start(overrides = {}) {
       ACCESS_EMAILS: "alice@a.org,bob@b.org,pw@a.org,signup@a.org",
       SITE_ACCESS: "",
       P120_ENABLED: "1",
+      P135_ENABLED: "1",
       CONTACT_EMAIL: "hello@easier.company",
       SESSION_SECRET: "e2e-session-secret-0123456789abcdefghij",
       DATA_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString("base64"),
@@ -594,6 +595,51 @@ async function main() {
     assert.match(text(asked), /Request received/);
     const badAsk = await anon.submit(operators, (f) => !!f.querySelector("input[name=email]"), { email: "nope" });
     assert.match(text(badAsk), /Enter a valid email address/);
+  }
+
+  // Part 135 Currency Desk: start, a pilot, entries, the due list, and isolation.
+  {
+    const op = (name) => (f) => f.querySelector("input[name=op]")?.getAttribute("value") === name;
+    const entry = (item) => (f) => op("entry")(f) && f.querySelector("input[name=item]")?.getAttribute("value") === item;
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Honolulu" }).format(new Date());
+    const deskLink = (await alice.get("/app")).doc.querySelectorAll("a").find((a) => /^\/p135\//.test(a.getAttribute("href") ?? ""));
+    assert.ok(deskLink, "Part 135 link missing from the organization page");
+    assert.match(text(await alice.get("/")), /Part 135 Currency Desk.*Signed by: your own director of operations or chief pilot/);
+    const deskUrl = deskLink.getAttribute("href");
+    let desk = await alice.get(deskUrl);
+    assert.match(text(desk), /Start tracking/);
+    assert.match(desk.headers.get("cache-control"), /no-store/);
+    assert.match(text(await alice.submit(desk, op("enroll"), { timeZone: "Mars/Olympus" })), /Time zone is not valid/);
+    desk = await alice.submit(desk, op("enroll"), { timeZone: "Pacific/Honolulu" });
+    assert.match(text(desk), /No pilots yet/);
+    desk = await alice.submit(desk, op("add_pilot"), { name: "Kai Nakamura", seat: "PIC" });
+    assert.match(text(desk), /Kai Nakamura\s*Pilot in command\s*Not recorded/);
+    assert.match(text(await alice.submit(desk, entry("293b"), { date: "2999-01-01" })), /Date completed cannot be in the future/);
+    desk = await alice.submit(desk, entry("293b"), { date: "2020-01-15" });
+    assert.match(text(desk), /Due 2021-01-31\s*Overdue/);
+    desk = await alice.submit(desk, entry("medical"), { date: today });
+    assert.match(text(desk), new RegExp(`Due ${today}\\s*Due in 30 days`));
+    desk = await alice.submit(desk, entry("299"), { na: true });
+    desk = await alice.submit(desk, op("add_item"), { name: "Hazmat training", months: "24" });
+    assert.match(text(desk), /Hazmat training\s*Your own item\s*Every 24 calendar months/);
+
+    const csvFile = await alice.get(`${deskUrl}/due-list.csv`);
+    assert.equal(csvFile.status, 200);
+    assert.match(csvFile.headers.get("content-type"), /text\/csv/);
+    assert.match(csvFile.html, /"Kai Nakamura",PIC,"Competency check","§135\.293\(b\)","Overdue",2021-01-31,2021-02-28/);
+
+    desk = await alice.submit(desk, op("archive_pilot"));
+    assert.match(text(desk), /Kai Nakamura archived \d{4}-\d{2}-\d{2}/);
+    assert.match(text(desk), /Nothing with a due date yet/);
+    desk = await alice.submit(desk, op("restore_pilot"));
+    assert.match(text(desk), /Due 2021-01-31\s*Overdue/);
+
+    // Another operator and staff who are not members get a 404; a signed-out visitor is sent to sign in.
+    assert.equal((await bob.get(deskUrl)).status, 404);
+    assert.equal((await bob.get(`${deskUrl}/due-list.csv`)).status, 404);
+    assert.equal((await rita.get(deskUrl)).status, 404);
+    assert.equal((await rita.get(`${deskUrl}/due-list.csv`)).status, 404);
+    assert.match((await anon.get(deskUrl)).url, /\/login$/);
   }
 
   await openToThePublic();

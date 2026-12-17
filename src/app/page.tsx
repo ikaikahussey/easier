@@ -65,7 +65,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
             <h2 className="text-2xl">{p.name}</h2>
             <p className="mt-2 text-sm">{p.tagline}</p>
             <p className="mt-3 text-sm font-bold">
-              {actor ? "Open it from your organization page" : <Link href="/part-120">What the desk does</Link>}
+              {actor ? "Open it from your organization page" : p.publicHref ? <Link href={p.publicHref}>What the desk does</Link> : "Sign in to open it from your organization page"}
             </p>
             <p className="mt-1 text-xs text-muted">Signed by: {p.signedBy}</p>
           </Card>
