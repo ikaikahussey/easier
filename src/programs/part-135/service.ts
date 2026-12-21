@@ -4,6 +4,9 @@ import type { OrgVault } from "@/core/crypto";
 import { isIsoDate } from "@/core/dates";
 import { withTenant, type Tx } from "@/core/db/client";
 import { companyName, createTrial, discardTrial, isTrial, readTrial, updateTrial, type TrialHeader, type TrialVisitor } from "@/core/services/trials";
+import type { CompanyDetails } from "@/core/company";
+import { carryCompany, lookUpCompany } from "@/core/services/company";
+import type { OrgProfile } from "@/core/product";
 import { memberships, organizations, p135Log, p135Programs, p135Records } from "@/core/db/schema";
 import { NotFoundError, principal, ValidationError, vaultFor, type Actor } from "@/core/services/context";
 import { todayIn } from "@/programs/part-120/rules";
@@ -128,25 +131,26 @@ export interface Desk {
   orgName: string;
   /** The company entered on a trial desk. */
   company?: string;
+  companyDetails?: CompanyDetails;
   state?: State;
 }
 
 /** The desk state, or just the organization name when tracking has not started. NotFound for non-members. */
 export async function getDesk(actor: DeskUser, orgId: string): Promise<Desk> {
   if (isTrial(actor)) {
-    const { state, company } = await readTrial<TrialDesk>(actor, SLUG);
-    return { orgName: company ?? "Trial desk", company, state };
+    const { state, company, companyDetails } = await readTrial<TrialDesk>(actor, SLUG);
+    return { orgName: company ?? "Trial desk", company, companyDetails, state };
   }
   return withTenant(principal(actor), async (tx) => {
     const [org] = await tx
-      .select({ name: organizations.name })
+      .select({ name: organizations.name, profile: organizations.profile })
       .from(organizations)
       .innerJoin(memberships, eq(memberships.orgId, organizations.id))
       .where(and(eq(organizations.id, orgId), eq(memberships.userId, actor.id)));
     if (!org) throw new NotFoundError("Organization not found");
     const [row] = await tx.select().from(p135Programs).where(eq(p135Programs.orgId, orgId));
     if (!row) return { orgName: org.name };
-    return { orgName: org.name, state: await loadState(tx, await vaultFor(tx, orgId), { orgId: row.orgId, timeZone: row.timeZone }) };
+    return { orgName: org.name, companyDetails: (org.profile as OrgProfile).aviation, state: await loadState(tx, await vaultFor(tx, orgId), { orgId: row.orgId, timeZone: row.timeZone }) };
   });
 }
 
@@ -154,14 +158,16 @@ const timeZoneOf = (v: string | undefined) => TIME_ZONES.find((z) => z === v) ??
 
 /** Open a desk with no account. */
 export async function openTrial(input: { company?: string; timeZone?: string }): Promise<TrialVisitor> {
+  const company = companyName(input.company);
   const program: Program = { orgId: "trial", timeZone: timeZoneOf(input.timeZone) };
-  return createTrial(SLUG, { company: companyName(input.company), state: { program, pilots: [], items: [] }, log: [] } satisfies TrialDesk);
+  return createTrial(SLUG, { company, companyDetails: await lookUpCompany(company), state: { program, pilots: [], items: [] }, log: [] } satisfies TrialDesk);
 }
 
 /** Start a desk for an organization with everything entered in a trial, then remove the trial. */
 export async function saveTrial(actor: Actor, orgId: string, visitor: TrialVisitor): Promise<void> {
-  const { state } = await readTrial<TrialDesk>(visitor, SLUG);
+  const { state, ...header } = await readTrial<TrialDesk>(visitor, SLUG);
   await enroll(actor, orgId, { timeZone: state.program.timeZone }, state);
+  await carryCompany(actor, orgId, header);
   await discardTrial(visitor);
 }
 

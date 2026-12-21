@@ -688,6 +688,10 @@ async function trials(alice, rita) {
   desk = await v.submit(desk, op("company"), { company: "Trial Air LLC" });
   assert.match(desk.url, /view=roster$/);
 
+  // Company details can be entered by hand whether or not the FAA list could be read.
+  desk = await v.submit(desk, op("company_details"), { certificate: "TRLX", parts: "135", office: "WP13", aircraft: "2 CE-208-B" });
+  assert.match(text(desk), /Company details\s*:\s*certificate TRLX · part 135 · FAA office WP13/);
+
   // The real gate, on real rules, before any login.
   desk = await v.submit(desk, op("add_person"), { name: "Trial Tanaka", title: "Mechanic", functions: "maintenance" });
   assert.match(text(desk), /Blocked from safety-sensitive duty\. Pre-employment drug test not ordered/);
@@ -730,6 +734,8 @@ async function trials(alice, rita) {
   assert.match(saved.url, /\/p120\/[0-9a-f-]{36}$/);
   assert.match(text(saved), /Trial Air LLC/);
   assert.doesNotMatch(text(saved), /Trial desk, no account/);
+  assert.match(text(saved), /certificate TRLX/, "company details were not saved with the desk");
+  assert.match(text(await v.submit(saved, op("company_details"), { certificate: "TRLY" })), /certificate TRLY · part 135/);
   const roster = text(await v.get(`${saved.url}?view=roster`));
   assert.match(roster, /Trial Tanaka.*On duty/);
   assert.match(text(await v.get(`${saved.url}?view=contractors`)), /Fuel Co/);

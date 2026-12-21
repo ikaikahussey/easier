@@ -7,6 +7,7 @@ import { isTrial } from "@/core/services/trials";
 import { todayIn } from "@/programs/part-120/rules";
 import { activePilots, board, itemDefs, itemsFor, LIMITS, SEATS, STATUS_LABEL, type ItemDef, type Pilot, type Standing, type State, type Status, type WithId } from "@/programs/part-135/rules";
 import { getDesk, recentLog, type DeskUser } from "@/programs/part-135/service";
+import { CompanyDetailsPanel } from "./company-details";
 import { Button, buttonClass, Card, inputClass, Notice, PageTitle, Shell } from "./components";
 import { TimeZoneField } from "./part120-desk";
 import { TrialBanner } from "./save-trial";
@@ -163,6 +164,7 @@ export async function Part135Desk({ user, actor, orgId, base, query }: { user: D
       <Notice error={error} />
       {trial && <TrialBanner program="part-135" company={desk.company} action={p135Action} />}
       <PageTitle kicker={`${desk.orgName} · as of ${today}`}>Part 135 Currency Desk</PageTitle>
+      <CompanyDetailsPanel details={desk.companyDetails} orgId={orgId} action={p135Action} />
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
         {TILES.map(([k, label, tone]) => (

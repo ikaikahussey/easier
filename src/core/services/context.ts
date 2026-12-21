@@ -5,6 +5,7 @@ import { orgKeys } from "../db/schema";
 import type { Llm } from "../ai/llm";
 import { llmFromEnv } from "../ai/anthropic";
 import type { NonprofitRegistry } from "../connectors/nonprofit-registry";
+import { faaAirOperators, type AirOperatorSource } from "../connectors/air-operators";
 import { propublicaRegistry } from "../connectors/nonprofit-registry";
 import type { Role } from "../workflow";
 
@@ -38,13 +39,14 @@ export class ValidationError extends Error {
 export interface ServiceDeps {
   llm?: Llm;
   registry?: NonprofitRegistry;
+  airOperators?: AirOperatorSource;
 }
 
 let deps: ServiceDeps | undefined;
 export const configureServices = (d: ServiceDeps | undefined) => {
   deps = d;
 };
-export const getDeps = (): ServiceDeps => (deps ??= { llm: llmFromEnv(), registry: propublicaRegistry() });
+export const getDeps = (): ServiceDeps => (deps ??= { llm: llmFromEnv(), registry: propublicaRegistry(), airOperators: faaAirOperators() });
 
 /**
  * Load an organization's vault inside a tenant transaction. RLS returns the key only

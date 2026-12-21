@@ -28,6 +28,7 @@ import {
 import { getDesk, recentLog, type DeskUser } from "@/programs/part-120/service";
 import { TERMS, termsHash } from "@/programs/part-120/terms";
 import { FUNCTIONS, OPERATIONS, TEST_REASONS, TIME_ZONES, type Person, type State, type Test, type WithId } from "@/programs/part-120/types";
+import { CompanyDetailsPanel } from "./company-details";
 import { Button, buttonClass, Card, inputClass, Notice, PageTitle, Shell } from "./components";
 import { TrialBanner } from "./save-trial";
 
@@ -983,6 +984,7 @@ export async function Part120Desk({ user, actor, orgId, base, query }: { user: D
       <Notice error={error} />
       {trial && <TrialBanner program="part-120" company={desk.company} view={view} action={p120Action} />}
       <PageTitle kicker={`${desk.orgName} · ${OPERATIONS[s.program.operation]}${trial ? "" : ` · representative: ${desk.derName ?? "on file"}`}`}>Part 120 Compliance Desk</PageTitle>
+      <CompanyDetailsPanel details={desk.companyDetails} orgId={orgId} view={view} action={p120Action} />
       <nav aria-label="Part 120 sections" className="no-print mb-6 flex flex-wrap gap-x-5 gap-y-2 border-b-2 border-line pb-3">
         {VIEWS.map(([v, label]) => (
           <Link key={v} href={`${base}?view=${v}`} aria-current={v === view ? "page" : undefined} className={v === view ? "font-bold no-underline!" : ""}>

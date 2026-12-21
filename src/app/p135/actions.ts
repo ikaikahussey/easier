@@ -3,9 +3,11 @@
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { CryptoError } from "@/core/crypto";
-import { isTrial, setTrialCompany } from "@/core/services/trials";
+import { companyFields } from "@/core/company";
+import { editCompany, pickCompany, refreshCompany, setTrialCompany } from "@/core/services/company";
+import { isTrial } from "@/core/services/trials";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/core/services/context";
-import { addItem, addPilot, archiveItem, enroll, openTrial, part135Enabled, recordEntry, saveTrial, setPilotArchived, setSeat } from "@/programs/part-135/service";
+import { addItem, addPilot, archiveItem, enroll, getDesk, openTrial, part135Enabled, recordEntry, saveTrial, setPilotArchived, setSeat } from "@/programs/part-135/service";
 import { countStep } from "@/ui/funnel";
 import { requireActor } from "@/ui/session";
 import { HOUR, limit } from "@/ui/throttle";
@@ -71,6 +73,15 @@ export async function p135Action(fd: FormData) {
       case "company":
         if (!isTrial(user)) throw new ValidationError(["The company is your organization's name"]);
         await setTrialCompany(user, "part-135", s("company"));
+        break;
+      case "company_lookup":
+        await refreshCompany(user, orgId, "part-135", (await getDesk(user, orgId)).orgName);
+        break;
+      case "company_pick":
+        await pickCompany(user, orgId, "part-135", s("certificate"));
+        break;
+      case "company_details":
+        await editCompany(user, orgId, "part-135", Object.fromEntries(companyFields.map((f) => [f, s(f)])));
         break;
       default:
         throw new ValidationError(["Unknown action"]);
