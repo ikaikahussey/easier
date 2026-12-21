@@ -161,7 +161,7 @@ export async function Part135Desk({ user, actor, orgId, base, query }: { user: D
   return (
     <Shell actor={actor}>
       <Notice error={error} />
-      {trial && <TrialBanner program="part-135" />}
+      {trial && <TrialBanner program="part-135" company={desk.company} action={p135Action} />}
       <PageTitle kicker={`${desk.orgName} · as of ${today}`}>Part 135 Currency Desk</PageTitle>
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-5">

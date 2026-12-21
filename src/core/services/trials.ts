@@ -20,6 +20,21 @@ export interface TrialVisitor {
   trialToken: string;
 }
 
+/** What every program's trial desk holds besides its own records. */
+export interface TrialHeader {
+  /** The company the desk is for. Absent on desks opened before the field existed, until it is entered. */
+  company?: string;
+}
+
+export const COMPANY_MAX = 200;
+
+export function companyName(v: string | undefined): string {
+  const name = (v ?? "").trim();
+  if (!name) throw new ValidationError(["Company is required"]);
+  if (name.length > COMPANY_MAX) throw new ValidationError(["Company is too long"]);
+  return name;
+}
+
 export const isTrial = (who: Actor | TrialVisitor): who is TrialVisitor => "trialToken" in who;
 
 const context = (program: string, id: string) => `trial:${program}:${id}`;
@@ -65,6 +80,12 @@ export async function updateTrial<D, T>(visitor: TrialVisitor, program: string, 
     await tx.update(trialDesks).set({ dataEnc: seal(program, row.id, data) }).where(eq(trialDesks.id, row.id));
     return result;
   });
+}
+
+/** Names the company a trial is for, or corrects the name. */
+export async function setTrialCompany(visitor: TrialVisitor, program: string, company: string | undefined): Promise<void> {
+  const name = companyName(company);
+  await updateTrial<TrialHeader, void>(visitor, program, async (desk) => void (desk.company = name));
 }
 
 export async function discardTrial(visitor: TrialVisitor): Promise<void> {

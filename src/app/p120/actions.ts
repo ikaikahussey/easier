@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { CryptoError } from "@/core/crypto";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/core/services/context";
-import { isTrial } from "@/core/services/trials";
+import { isTrial, setTrialCompany } from "@/core/services/trials";
 import {
   acceptTerms,
   addContractor,
@@ -146,6 +146,10 @@ export async function p120Action(fd: FormData) {
       case "mis_file":
         await fileMis(member(), orgId, { year: Number(s("year")), filedOn: s("filedOn"), certifiedBy: s("certifiedBy") });
         break;
+      case "company":
+        if (!isTrial(user)) throw new ValidationError(["The company is your organization's name"]);
+        await setTrialCompany(user, "part-120", s("company"));
+        break;
       default:
         throw new ValidationError(["Unknown action"]);
     }
@@ -162,7 +166,7 @@ export async function openPart120TrialAction(fd: FormData) {
   if (!part120Enabled()) notFound();
   try {
     await limit("trial", 20, HOUR);
-    await rememberTrial("part-120", await openTrial({ operation: String(fd.get("operation") ?? ""), timeZone: String(fd.get("timeZone") ?? "") }));
+    await rememberTrial("part-120", await openTrial({ company: String(fd.get("company") ?? ""), operation: String(fd.get("operation") ?? ""), timeZone: String(fd.get("timeZone") ?? "") }));
   } catch (err) {
     redirect(`/part-120?open_error=${encodeURIComponent(message(err))}`);
   }

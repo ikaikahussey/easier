@@ -3,12 +3,13 @@ import type { ReactNode } from "react";
 import { siteIsOpen } from "@/core/services/auth";
 import { isStaff, type Actor } from "@/core/services/context";
 import { listOrganizations } from "@/core/services/organizations";
-import { TRIAL_DAYS } from "@/core/services/trials";
+import { COMPANY_MAX, TRIAL_DAYS } from "@/core/services/trials";
 import type { ProgramDefinition } from "@/programs";
 import { Button, buttonClass, Card, inputClass, Notice, PageTitle, Shell } from "./components";
+import { TRIAL_ORG } from "./trial";
 
-/** Shown above every trial desk: what is and is not kept, and the way to keep it. */
-export const TrialBanner = ({ program }: { program: string }) => (
+/** Shown above every trial desk: what is and is not kept, the way to keep it, and the company it is for. */
+export const TrialBanner = ({ program, company, view, action }: { program: string; company?: string; view?: string; action: (fd: FormData) => Promise<void> }) => (
   <div role="note" className="no-print mb-6 flex flex-wrap items-center justify-between gap-4 border-l-8 border-warn bg-accent-soft px-4 py-3 text-sm">
     <span className="max-w-[72ch]">
       <b>Trial desk, no account.</b> It is kept for {TRIAL_DAYS} days and opens only in this browser. It is not a compliance record until you save it to your organization. Use initials or made-up names if
@@ -17,6 +18,18 @@ export const TrialBanner = ({ program }: { program: string }) => (
     <Link href={`/${program}/save`} className={buttonClass("primary")}>
       Save this desk
     </Link>
+    <form action={action} className="flex w-full flex-wrap items-end gap-3">
+      <input type="hidden" name="op" value="company" />
+      <input type="hidden" name="orgId" value={TRIAL_ORG} />
+      {view && <input type="hidden" name="view" value={view} />}
+      <label className="block w-full sm:w-80">
+        <span className="mb-1 block font-medium">Company</span>
+        <input name="company" required maxLength={COMPANY_MAX} defaultValue={company} autoComplete="organization" className={inputClass} />
+      </label>
+      <Button type="submit" variant="quiet">
+        {company ? "Change company" : "Set company"}
+      </Button>
+    </form>
   </div>
 );
 
@@ -27,12 +40,15 @@ export const TrialBanner = ({ program }: { program: string }) => (
 export async function SaveTrial({
   program,
   actor,
+  company,
   error,
   action,
   children,
 }: {
   program: ProgramDefinition;
   actor?: Actor;
+  /** The company entered on the trial desk. */
+  company?: string;
   error?: string;
   action: (fd: FormData) => Promise<void>;
   children?: ReactNode;
@@ -80,13 +96,16 @@ export async function SaveTrial({
       </Card>,
     );
   const orgs = await listOrganizations(actor);
+  // Start on the organization the trial names, or on a new one, so the desk is not saved to another by oversight.
+  const match = company && orgs.find((o) => o.name.trim().toLowerCase() === company.toLowerCase());
+  const chosen = match ? match.id : company ? "new" : undefined;
   return page(
     <Card title="Which organization is this for?">
       <form action={action} className="grid gap-4 sm:grid-cols-2">
         {orgs.length > 0 && (
           <label className="block">
             <span className="mb-1 block text-sm font-medium">Organization *</span>
-            <select name="organization" className={inputClass}>
+            <select name="organization" defaultValue={chosen} className={inputClass}>
               {orgs.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.name}
@@ -98,7 +117,7 @@ export async function SaveTrial({
         )}
         <label className="block">
           <span className="mb-1 block text-sm font-medium">{orgs.length ? "Name, if it is new" : "Legal name of your organization *"}</span>
-          <input name="newOrganization" required={!orgs.length} maxLength={200} className={inputClass} />
+          <input name="newOrganization" required={!orgs.length} maxLength={COMPANY_MAX} defaultValue={match ? undefined : company} className={inputClass} />
         </label>
         {children}
         <div className="sm:col-span-2">

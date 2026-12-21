@@ -4,7 +4,7 @@ import { withTenant, type Db } from "@/core/db/client";
 import * as schema from "@/core/db/schema";
 import { ForbiddenError, NotFoundError, principal, ValidationError, type Actor } from "@/core/services/context";
 import { createOrganization } from "@/core/services/organizations";
-import { createTrial, MAX_TRIAL_BYTES, readTrial, trialExists, updateTrial } from "@/core/services/trials";
+import { createTrial, MAX_TRIAL_BYTES, readTrial, setTrialCompany, trialExists, updateTrial } from "@/core/services/trials";
 import { previewTrialBalance } from "@/products/preview";
 import * as p120 from "@/programs/part-120/service";
 import { termsHash } from "@/programs/part-120/terms";
@@ -26,7 +26,7 @@ beforeAll(async () => {
 });
 
 async function crewedTrial() {
-  const v = await p120.openTrial({ operation: "part135", timeZone: ZONE });
+  const v = await p120.openTrial({ company: " Trial Air ", operation: "part135", timeZone: ZONE });
   const id = await p120.addPerson(v, ORG, { name: "Hana Kim", title: "Mechanic", functions: ["maintenance"] }, NOW);
   await expect(p120.assignDuty(v, ORG, id, { on: DAY }, NOW)).rejects.toThrow(p120.ClearanceError);
   const test = await p120.orderTest(v, ORG, { personId: id, reason: "pre_employment", substance: "drug", on: DAY }, NOW);
@@ -101,7 +101,7 @@ describe("Part 120 trial", () => {
 
 describe("Part 135 trial", () => {
   it("saves pilots and items", async () => {
-    const v = await p135.openTrial({ timeZone: ZONE });
+    const v = await p135.openTrial({ company: "Pilot Air", timeZone: ZONE });
     const item = await p135.addItem(v, ORG, { name: "Hazmat", months: 24 }, NOW);
     const pilot = await p135.addPilot(v, ORG, { name: "Kai", seat: "PIC" }, NOW);
     await p135.recordEntry(v, ORG, pilot, { item, date: DAY }, NOW);
@@ -113,6 +113,28 @@ describe("Part 135 trial", () => {
     expect(state!.items).toEqual(trial.items);
     const rows = await db.select().from(schema.p135Records).where(eq(schema.p135Records.orgId, org.id));
     expect(JSON.stringify(rows)).not.toContain("Kai");
+  });
+});
+
+describe("trial company", () => {
+  it("is required to open a desk, names it, and can be corrected", async () => {
+    await expect(p120.openTrial({ operation: "part135", timeZone: ZONE })).rejects.toThrow(/Company is required/);
+    await expect(p135.openTrial({ company: "  ", timeZone: ZONE })).rejects.toThrow(/Company is required/);
+    await expect(p135.openTrial({ company: "x".repeat(201), timeZone: ZONE })).rejects.toThrow(/too long/);
+    const v = await crewedTrial();
+    expect(await p120.getDesk(v, ORG)).toMatchObject({ orgName: "Trial Air", company: "Trial Air" });
+    await expect(setTrialCompany(v, "part-120", " ")).rejects.toThrow(/Company is required/);
+    await setTrialCompany(v, "part-120", "Trial Air LLC");
+    const desk = await p120.getDesk(v, ORG);
+    expect(desk.orgName).toBe("Trial Air LLC");
+    expect(desk.state!.people).toHaveLength(1);
+  });
+
+  it("can be added to a desk opened before the field existed", async () => {
+    const v = await createTrial("part-135", { state: { program: { orgId: ORG, timeZone: ZONE }, pilots: [], items: [] }, log: [] });
+    expect((await p135.getDesk(v, ORG)).orgName).toBe("Trial desk");
+    await setTrialCompany(v, "part-135", "Older Air");
+    expect((await p135.getDesk(v, ORG)).orgName).toBe("Older Air");
   });
 });
 

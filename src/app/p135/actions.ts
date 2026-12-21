@@ -3,7 +3,7 @@
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { CryptoError } from "@/core/crypto";
-import { isTrial } from "@/core/services/trials";
+import { isTrial, setTrialCompany } from "@/core/services/trials";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/core/services/context";
 import { addItem, addPilot, archiveItem, enroll, openTrial, part135Enabled, recordEntry, saveTrial, setPilotArchived, setSeat } from "@/programs/part-135/service";
 import { requireActor } from "@/ui/session";
@@ -67,6 +67,10 @@ export async function p135Action(fd: FormData) {
       case "archive_item":
         await archiveItem(user, orgId, id);
         break;
+      case "company":
+        if (!isTrial(user)) throw new ValidationError(["The company is your organization's name"]);
+        await setTrialCompany(user, "part-135", s("company"));
+        break;
       default:
         throw new ValidationError(["Unknown action"]);
     }
@@ -83,7 +87,7 @@ export async function openPart135TrialAction(fd: FormData) {
   if (!part135Enabled()) notFound();
   try {
     await limit("trial", 20, HOUR);
-    await rememberTrial("part-135", await openTrial({ timeZone: String(fd.get("timeZone") ?? "") }));
+    await rememberTrial("part-135", await openTrial({ company: String(fd.get("company") ?? ""), timeZone: String(fd.get("timeZone") ?? "") }));
   } catch (err) {
     redirect(`/part-135?open_error=${encodeURIComponent(message(err))}`);
   }

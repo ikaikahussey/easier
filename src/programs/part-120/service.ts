@@ -3,7 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import type { OrgVault } from "@/core/crypto";
 import { isIsoDate } from "@/core/dates";
 import { withTenant, type Tx } from "@/core/db/client";
-import { createTrial, discardTrial, isTrial, readTrial, updateTrial, type TrialVisitor } from "@/core/services/trials";
+import { companyName, createTrial, discardTrial, isTrial, readTrial, updateTrial, type TrialHeader, type TrialVisitor } from "@/core/services/trials";
 import { memberships, organizations, p120Log, p120Programs, p120Records, users } from "@/core/db/schema";
 import { ForbiddenError, NotFoundError, principal, ValidationError, vaultFor, type Actor } from "@/core/services/context";
 import {
@@ -73,7 +73,7 @@ const context = (kind: string, id: string) => `p120:${kind}:${id}`;
 export type DeskUser = Actor | TrialVisitor;
 
 const SLUG = "part-120";
-interface TrialDesk {
+interface TrialDesk extends TrialHeader {
   state: State;
   log: { at: string; type: string }[];
 }
@@ -211,6 +211,8 @@ const testIn = (c: Ctx, id: string): WithId<Test> => c.state.tests.find((t) => t
 
 export interface Desk {
   orgName: string;
+  /** The company entered on a trial desk. */
+  company?: string;
   program?: Program;
   state?: State;
   derName?: string;
@@ -220,8 +222,8 @@ export interface Desk {
 /** The program and its state, or just the organization name when it has not enrolled. NotFound for non-members. */
 export async function getDesk(actor: DeskUser, orgId: string): Promise<Desk> {
   if (isTrial(actor)) {
-    const { state } = await readTrial<TrialDesk>(actor, SLUG);
-    return { orgName: "Trial desk", program: state.program, state, isDer: true };
+    const { state, company } = await readTrial<TrialDesk>(actor, SLUG);
+    return { orgName: company ?? "Trial desk", company, program: state.program, state, isDer: true };
   }
   assertClient(actor);
   return withTenant(principal(actor), async (tx) => {
@@ -287,9 +289,9 @@ async function startProgram(
 // ── Trial desk ───────────────────────────────────────────────────────────────
 
 /** Open a desk with no account. Nothing here is a compliance record until it is saved to an enrolled program. */
-export async function openTrial(input: { operation?: string; timeZone?: string }): Promise<TrialVisitor> {
+export async function openTrial(input: { company?: string; operation?: string; timeZone?: string }): Promise<TrialVisitor> {
   const program: Program = { ...settings(input), orgId: "trial", registrationKind: "a449", registrationRef: "", derUserId: "trial", misNotified: false };
-  return createTrial(SLUG, { state: { program, people: [], tests: [], draws: [], incidents: [], contractors: [], filings: [] }, log: [] } satisfies TrialDesk);
+  return createTrial(SLUG, { company: companyName(input.company), state: { program, people: [], tests: [], draws: [], incidents: [], contractors: [], filings: [] }, log: [] } satisfies TrialDesk);
 }
 
 /** Refuses bad enrollment answers before the caller creates an organization for them. */
