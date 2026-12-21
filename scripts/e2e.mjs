@@ -58,7 +58,11 @@ async function ready() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class Browser {
-  cookie = "";
+  jar = new Map();
+  /** Every cookie the browser holds, the session first. */
+  get cookie() {
+    return [...this.jar].sort(([a], [b]) => (b === "ec_session") - (a === "ec_session")).map(([k, v]) => `${k}=${v}`).join("; ");
+  }
   /** Stands in for the address the hosting platform reports for the visitor. */
   address = "";
   async request(url, init = {}) {
@@ -67,10 +71,10 @@ class Browser {
       redirect: "manual",
       headers: { ...(init.headers ?? {}), cookie: this.cookie, origin: BASE, ...(this.address ? { "x-forwarded-for": this.address } : {}) },
     });
-    const set = res.headers.get("set-cookie");
-    if (set) {
-      const [pair] = set.split(";");
-      this.cookie = pair.endsWith("=") ? "" : pair;
+    for (const set of res.headers.getSetCookie()) {
+      const [, name, value] = set.match(/^([^=]+)=([^;]*)/);
+      if (value) this.jar.set(name, value);
+      else this.jar.delete(name);
     }
     return res;
   }
@@ -183,6 +187,13 @@ async function main() {
   assert.match(home.html, /href="#waitlist"/);
   assert.ok(home.doc.querySelector("#waitlist"), "waitlist anchor target missing");
   assert.doesNotMatch(text(home), /Labor Pledge|\$23\.08|Form 990 preparation|\$1,950/);
+  // Each product has its own address, linked from the teaser and open without an account.
+  for (const p of ["/part-120", "/part-135", "/form-990", "/books"]) {
+    assert.ok(home.doc.querySelector(`main a[href="${p}"]`), `${p} not linked from the teaser`);
+    const product = await anon.get(p);
+    assert.equal(product.status, 200);
+    assert.ok(product.url.endsWith(p), `${p} is gated`);
+  }
   assert.doesNotMatch(home.html, /href="\/labor-pledge"/);
   // Every control-looking element must do something: no decorative window buttons or status text.
   assert.doesNotMatch(home.html, /titlebar-buttons|>Ready</);
@@ -529,7 +540,6 @@ async function main() {
     const deskLink = (await alice.get("/app")).doc.querySelectorAll("a").find((a) => /^\/p120\//.test(a.getAttribute("href") ?? ""));
     assert.ok(deskLink, "Part 120 link missing from the organization page");
     assert.match(text(await alice.get("/")), /Easier Compliance \(beta\).*Part 120 Compliance Desk.*Signed by: your own designated employer representative/);
-    assert.doesNotMatch(text(await anon.get("/")), /Part 120|Easier Compliance/); // not on the public teaser
     const deskUrl = deskLink.getAttribute("href");
     let desk = await alice.get(deskUrl);
     assert.match(text(desk), /Start the program/);
@@ -642,8 +652,109 @@ async function main() {
     assert.match((await anon.get(deskUrl)).url, /\/login$/);
   }
 
+  await trials(alice, rita);
+  await previews();
   await openToThePublic();
   console.log("E2E passed");
+}
+
+/** Both desks used with no account, then saved to an organization. */
+async function trials(alice, rita) {
+  const op = (name) => (f) => f.querySelector("input[name=op]")?.getAttribute("value") === name;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Honolulu" }).format(new Date());
+  const openForm = (f) => !!f.querySelector("select[name=timeZone]");
+  const saveForm = (f) => !!f.querySelector("input[name=newOrganization]");
+
+  const v = new Browser();
+  // No trial yet: the desk and save addresses lead back to the product page.
+  for (const p of ["/part-120/desk", "/part-120/save"]) assert.match((await v.get(p)).url, /\/part-120$/);
+  const front = await v.get("/part-120");
+  assert.match(text(await v.submit(front, openForm, { operation: "part135", timeZone: "Mars/Olympus" })), /Time zone is not valid/);
+  let desk = await v.submit(front, openForm, { operation: "part135", timeZone: "Pacific/Honolulu" });
+  assert.match(desk.url, /\/part-120\/desk\?view=roster$/);
+  assert.match(text(desk), /Trial desk, no account/);
+  assert.match(desk.headers.get("cache-control"), /no-store/);
+
+  // The real gate, on real rules, before any login.
+  desk = await v.submit(desk, op("add_person"), { name: "Trial Tanaka", title: "Mechanic", functions: "maintenance" });
+  assert.match(text(desk), /Blocked from safety-sensitive duty\. Pre-employment drug test not ordered/);
+  assert.match(text(await v.submit(desk, op("assign_duty"))), /Duty assignment blocked/);
+  desk = await v.submit(desk, op("order_test"));
+  desk = await v.submit(desk, op("result"), { result: "negative", collectedOn: today, verifiedOn: today });
+  desk = await v.submit(desk, op("consent"), { on: today });
+  desk = await v.submit(desk, op("asked"), { on: today });
+  desk = await v.submit(desk, op("no_prior_dot"));
+  desk = await v.submit(desk, op("assign_duty"));
+  assert.match(text(desk), /On duty/);
+  const random = await v.submit(await v.get("/part-120/desk?view=random"), op("draw"));
+  assert.match(text(random), /practice draw/);
+  assert.match(text(random), /pool of 1/);
+  await v.submit(await v.get("/part-120/desk?view=contractors"), op("add_contractor"), { name: "Fuel Co", work: "Fueling" });
+  for (const view of ["dashboard", "events", "records", "audit", "mis"]) assert.equal((await v.get(`/part-120/desk?view=${view}`)).status, 200, view);
+  // Enrollment, the filing, and the export need an account, even when the form is forged.
+  const mis = await v.get("/part-120/desk?view=mis");
+  assert.ok(!mis.doc.querySelectorAll("form").some(op("mis_file")), "a trial can record a filing");
+  assert.match(text(await v.submit(mis, op("mis_notice"), { op: "mis_file", year: "2025", filedOn: today, certifiedBy: "X" })), /Save the desk to your organization/);
+  assert.equal((await v.get("/p120/trial/roster.csv")).status, 404);
+
+  // Only the browser that opened the trial can reach it.
+  assert.match((await new Browser().get("/part-120/desk")).url, /\/part-120$/);
+  const save = await v.get("/part-120/save");
+  assert.match(text(save), /Create an account to save it/);
+  assert.match(text(save), /by invitation/);
+
+  // Signing in is the first time an account is needed; the trial is waiting.
+  v.jar.set("ec_session", alice.jar.get("ec_session"));
+  assert.match(text(await v.get("/app")), /Your trial Part 120 Compliance Desk is not saved yet/);
+  let form = await v.get("/part-120/save");
+  const answers = { organization: "new", newOrganization: "Trial Air LLC", registrationKind: "a449", registrationRef: "A449 / TRL", signerName: "Alice Akana", signerTitle: "Director of Operations" };
+  assert.match(text(await v.submit(form, saveForm, { ...answers, accept: false })), /Accept the terms/);
+  assert.doesNotMatch(text(await v.get("/app")), /Trial Air LLC/, "an organization was created by a refused save");
+  const saved = await v.submit(form, saveForm, { ...answers, accept: true });
+  assert.match(saved.url, /\/p120\/[0-9a-f-]{36}$/);
+  assert.match(text(saved), /Trial Air LLC/);
+  assert.doesNotMatch(text(saved), /Trial desk, no account/);
+  const roster = text(await v.get(`${saved.url}?view=roster`));
+  assert.match(roster, /Trial Tanaka.*On duty/);
+  assert.match(text(await v.get(`${saved.url}?view=contractors`)), /Fuel Co/);
+  assert.match(text(await v.get(`${saved.url}?view=random`)), /No draws yet/); // the practice draw was left behind
+  assert.ok(!v.jar.has("ec_trial_part-120"), "trial cookie kept after saving");
+  assert.match((await v.get("/part-120/desk")).url, /\/part-120$/);
+
+  // Part 135, saved to the organization just created.
+  let currency = await v.submit(await v.get("/part-135"), openForm, { timeZone: "Pacific/Honolulu" });
+  assert.match(currency.url, /\/part-135\/desk$/);
+  currency = await v.submit(currency, op("add_pilot"), { name: "Trial Pilot", seat: "PIC" });
+  currency = await v.submit(currency, (f) => op("entry")(f) && f.querySelector("input[name=item]")?.getAttribute("value") === "293b", { date: "2020-01-15" });
+  assert.match(text(currency), /Due 2021-01-31\s*Overdue/);
+  form = await v.get("/part-135/save");
+  const kept = await v.submit(form, saveForm, { organization: saved.url.split("/").pop(), newOrganization: "" });
+  assert.match(kept.url, /\/p135\/[0-9a-f-]{36}$/);
+  assert.match(text(kept), /Trial Air LLC.*Trial Pilot.*Due 2021-01-31/);
+
+  // Staff may look around a trial, which holds no employer's records, but cannot save one.
+  const staff = new Browser();
+  staff.jar.set("ec_session", rita.jar.get("ec_session"));
+  await staff.submit(await staff.get("/part-120"), openForm, { operation: "part135", timeZone: "Pacific/Honolulu" });
+  assert.match(text(await staff.get("/part-120/save")), /Staff accounts cannot own a client organization/);
+}
+
+/** Form 990 and Books read a trial balance with no account, and publish no prices before launch. */
+async function previews() {
+  const v = new Browser();
+  const upload = (f) => !!f.querySelector("input[type=file]");
+  const file = { file: { name: "tb.csv", content: fixture("tb-990.csv") } };
+  const page = await v.get("/form-990");
+  assert.match(text(await v.submit(page, upload, {}, { file: { name: "x.csv", content: "nonsense" } })), /Show my numbers/);
+  const result = text(await v.submit(page, upload, {}, file));
+  assert.match(result, /Which return you file\s*Form\s*990/);
+  assert.match(result, /Statement of Financial Position/);
+  assert.match(result, /could not be classified/);
+  assert.match(result, /not taking this work yet/);
+  assert.doesNotMatch(result, /\$1,950/);
+  const books = text(await v.submit(await v.get("/books"), upload, {}, file));
+  assert.match(books, /Statement of Activities/);
+  assert.doesNotMatch(books, /Which return you file/);
 }
 
 /** Second phase: the same database with SITE_ACCESS=open and no preparer of record named. */
@@ -673,8 +784,8 @@ async function openToThePublic() {
   assert.doesNotMatch(text(await anon.get("/login")), /Invitation only/);
   assert.match(text(await anon.submit(home, (f) => !!f.querySelector("select[name=kind]"), { email: "later@shop.com", kind: "small_business" })), /You're on the list/);
   const operators = await anon.get("/part-120");
-  assert.doesNotMatch(text(operators), /by invitation/);
-  assert.ok(operators.doc.querySelector('a.btn[href="/signup"]'), "operator page has no way to start");
+  assert.doesNotMatch(text(operators), /Request an account/);
+  assert.ok(operators.doc.querySelector("select[name=operation]"), "operator page has no way to start");
 
   // Anyone can register. Nothing can be stored until the address is confirmed.
   const pat = new Browser();

@@ -32,6 +32,7 @@ const config: NextConfig = {
     return [
       { source: "/:path*", headers: securityHeaders },
       { source: "/(app|engagements|review|p120|p135)/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
+      { source: "/(part-120|part-135)/:page(desk|save)", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
     ];
   },
 };

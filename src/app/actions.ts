@@ -33,6 +33,8 @@ import { createOrganization } from "@/core/services/organizations";
 import { WorkflowError, type Action } from "@/core/workflow";
 import { CryptoError } from "@/core/crypto";
 import { getProduct } from "@/products";
+import { previewTrialBalance, type TrialBalancePreview } from "@/products/preview";
+import { activePrograms } from "@/programs";
 import { currentActor, endSession, requireActor, requireAdmin, requireStaff, startSession } from "@/ui/session";
 import { HOUR, limit } from "@/ui/throttle";
 
@@ -126,6 +128,37 @@ export async function joinWaitlistAction(fd: FormData) {
     await joinWaitlist(str(fd, "email"), str(fd, "kind") as WaitlistKind);
     return "/?joined=1#waitlist";
   });
+}
+
+/** Public request for access to a program, from its page. Stored on the waitlist as an aviation contact. */
+export async function requestProgramAccessAction(fd: FormData) {
+  const program = activePrograms().find((p) => p.slug === str(fd, "program"));
+  if (!program) redirect("/");
+  try {
+    await limit("waitlist", 10, HOUR);
+    await joinWaitlist(str(fd, "email"), "aviation");
+  } catch (err) {
+    redirect(`/${program.slug}?error=${encodeURIComponent(message(err))}#access`);
+  }
+  redirect(`/${program.slug}?requested=1#access`);
+}
+
+export interface PreviewState {
+  error?: string;
+  preview?: TrialBalancePreview;
+}
+
+/** Reads a trial balance for a visitor with no account. Nothing is stored and no model is called. */
+export async function previewTrialBalanceAction(_prev: PreviewState, fd: FormData): Promise<PreviewState> {
+  try {
+    await limit("preview", 30, HOUR);
+    const file = fd.get("file");
+    if (!(file instanceof File) || file.size === 0) throw new ValidationError(["Choose a CSV file to read"]);
+    if (file.size > MAX_UPLOAD_BYTES) throw new ValidationError(["File exceeds 5 MB"]);
+    return { preview: await previewTrialBalance(str(fd, "product"), await file.text()) };
+  } catch (err) {
+    return { error: message(err) };
+  }
 }
 
 /** Tokens are consumed by POST so link scanners that prefetch emails cannot burn them. */

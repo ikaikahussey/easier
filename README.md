@@ -100,7 +100,7 @@ It is a program, not a product: there is no engagement, quote, draft, or reviewe
 
 **Terms.** The employer accepts `src/programs/part-120/terms.ts` at enrollment; the program row stores the version, a hash of the text shown, the signer, and the time. If the text changes, the desk pauses for that employer (nothing is decrypted or recorded) until its representative accepts the new text. The text is a draft for counsel to review.
 
-**Operator page.** `/part-120` is public when the flag is on: what the desk does and does not do, no prices, and an access request form that adds the email to the waitlist as `aviation`. The home-page teaser does not link to it.
+**Operator page.** `/part-120` is public when the flag is on: it opens a trial desk (see "Product addresses and trials"), says what the desk does and does not do, shows no prices, and takes access requests, which join the waitlist as `aviation`.
 
 **Not built:** document intake (custody forms, review officer letters), follow-up test schedules from a substance abuse professional's plan, accidents involving several employees in one entry, API tokens for scheduling systems, deletion of records past retention, and transfer of the DER role.
 
@@ -128,6 +128,26 @@ Like Part 120 it is a program, not a product: no engagement, quote, draft, or re
 
 **Not built:** terms of use specific to the desk, base-month inference, PRD reporting, training-record documents, reminders by email or text, import from a spreadsheet, and API access for scheduling systems.
 
+## Product addresses and trials
+
+Each product's public address is its slug, linked from the home page in both access modes.
+
+| Address | Without an account |
+| --- | --- |
+| `/part-120` | Opens a working desk at `/part-120/desk` |
+| `/part-135` | Opens a working desk at `/part-135/desk` |
+| `/form-990` | Upload a trial balance: which form applies, the figures by line, the checks |
+| `/books` | Upload a trial balance: the statements and the checks |
+
+**Trial desks** run the same service functions and rules as an organization's desk. `run` in each program's `service.ts` takes either a signed-in actor (tenant transaction, organization key) or a trial visitor (`src/core/services/trials.ts`). An account is needed only at `/part-120/save` or `/part-135/save`, which creates or picks the organization, enrolls it, and moves the records across.
+
+- One row per trial in `trial_desks`, sealed under the master key, found by the hash of a token in an httpOnly cookie. System access only. It stops opening after 14 days; expired rows are deleted when the next trial opens. At most 256 KB each, and 20 opened per network address per hour.
+- A trial cannot enroll, export, or record the annual report filing.
+- Part 120 practice draws, and the tests they selected, are not saved. A trial can be reopened at will, so carrying a draw over would let someone repeat it until they liked the names.
+- By invitation, a visitor without access can use a trial but not save it; the save page says so and links to the access request.
+
+**Previews** (`src/products/preview.ts`) store nothing and call no model. Prices appear only when `SITE_ACCESS=open`.
+
 ## Priorities
 
 `node scripts/priorities.mjs` ranks the open work. It applies the order risk, then revenue, then moat, with risk treated as a gate on each service line (ranked by the value of what it unblocks), moat as a multiplier on revenue, and deadlines with lead time pulled forward. The line and item estimates at the top of the script are entered by hand; edit them and rerun.
@@ -145,14 +165,14 @@ Isolation is enforced in independent layers:
 
 ## Access and launch
 
-**Invitation only (default).** The public sees a teaser at `/` with a waitlist form, plus the terms and privacy policy. Everything else requires sign-in, and sign-in is limited to staff (`ADMIN_EMAILS`, `REVIEWER_EMAILS`), emails in `ACCESS_EMAILS` (comma-separated), and existing users. Anyone else who requests a sign-in link or signs up is added to the waitlist and gets the same on-screen message, so the form does not reveal who has access. Waitlist rows live in the `waitlist` table, readable only by server code.
+**Invitation only (default).** The public sees a teaser at `/` with a waitlist form, the product pages with their trials and previews, and the terms and privacy policy. Saving and everything else requires sign-in, and sign-in is limited to staff (`ADMIN_EMAILS`, `REVIEWER_EMAILS`), emails in `ACCESS_EMAILS` (comma-separated), and existing users. Anyone else who requests a sign-in link or signs up is added to the waitlist and gets the same on-screen message, so the form does not reveal who has access. Waitlist rows live in the `waitlist` table, readable only by server code.
 
-**Open to the public (`SITE_ACCESS=open`).** Anyone can create an account. `/` becomes the public page: each line with its price and whether it is taking customers, the Labor Pledge, and a create-account button. `/labor-pledge` is public, and `/part-120` invites operators to start instead of asking them to request access.
+**Open to the public (`SITE_ACCESS=open`).** Anyone can create an account. `/` becomes the public page: each line with its price and whether it is taking customers, the Labor Pledge, and a create-account button. `/labor-pledge` is public.
 
 What opening does not relax:
 
 - **A line only takes customers it can serve.** A product with engagement terms is closed until `PREPARER_OF_RECORD` names the licensed signer: the public page says "opening soon", the organization page offers no start link, and `createEngagement` refuses. A program follows its own switch (`P120_ENABLED`). See `src/core/launch.ts` and `src/launch.ts`.
-- **Nothing is stored for an unconfirmed address.** An account cannot add an organization until it has followed the emailed link, so open sign-up cannot be used to store data or spend on AI anonymously.
+- **Nothing is stored for an unconfirmed address.** An account cannot add an organization until it has followed the emailed link, so open sign-up cannot be used to store data or spend on AI anonymously. Trial desks are the one exception, with the limits above.
 - **Terms of service and privacy policy.** `/terms` and `/privacy` render `src/core/site-terms.ts`. Sign-up records the version and a SHA-256 hash of the text shown; the server refuses an acceptance whose hash differs from the current text. An account created by an emailed link, or one whose acceptance predates a change, accepts on its organizations page before it can add an organization. `CONTACT_EMAIL` is part of the text, so changing it asks for acceptance again. **Both documents are drafts for counsel**; governing law, dispute resolution, and the operator's legal name are not yet written.
 - **Throttles.** Sign-up, password sign-in, sign-in links, and waitlist forms are limited per network address (`throttle_events`, keyed by a hash of the address, kept one day), in addition to the per-email limits.
 
@@ -186,6 +206,7 @@ npm run check      # typecheck → unit/integration tests → production build �
 - `tests/part120.test.ts`: Part 120 rules: clearance gate, draw planning, event clocks, reports, retention, annual report, self-audit.
 - `tests/part120-services.test.ts`: Part 120 lifecycle against real Postgres (PGlite) with RLS, including denial to other tenants and to staff.
 - `tests/part135.test.ts`, `tests/part135-services.test.ts`: Part 135 due dates, grace months, the board and the export; the desk's lifecycle against real Postgres (PGlite) with RLS, including denial to other tenants and to staff.
+- `tests/trials.test.ts`: trial storage and limits, saving a trial to an organization, and the trial balance previews.
 - `tests/launch.test.ts`: launch checks, line availability, and the site terms hash.
 - `scripts/e2e.mjs`: drives the production build through plain HTML forms (no JavaScript) for sign-in, intake, upload, engagement terms, AI draft, reviewer claim, reclassify, credential verification, approve, e-filing record, keying sheet, and invoice, plus cross-tenant 404s. A second phase restarts the server with `SITE_ACCESS=open` and no preparer: the public page, sign-up through email confirmation and terms, closed lines, the readiness panel, and the sign-up throttle.
 

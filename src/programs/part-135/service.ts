@@ -3,6 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import type { OrgVault } from "@/core/crypto";
 import { isIsoDate } from "@/core/dates";
 import { withTenant, type Tx } from "@/core/db/client";
+import { createTrial, discardTrial, isTrial, readTrial, updateTrial, type TrialVisitor } from "@/core/services/trials";
 import { memberships, organizations, p135Log, p135Programs, p135Records } from "@/core/db/schema";
 import { NotFoundError, principal, ValidationError, vaultFor, type Actor } from "@/core/services/context";
 import { todayIn } from "@/programs/part-120/rules";
@@ -13,6 +14,16 @@ export const part135Enabled = (env: NodeJS.ProcessEnv = process.env) => env.P135
 
 type RecordKind = "pilot" | "item";
 const context = (kind: string, id: string) => `p135:${kind}:${id}`;
+
+/** A signed-in member of the operator, or a visitor trying the desk before creating an account. */
+export type DeskUser = Actor | TrialVisitor;
+
+const SLUG = "part-135";
+interface TrialDesk {
+  state: State;
+  log: LogEntry[];
+}
+const TRIAL_LOG_LIMIT = 50;
 
 async function loadState(tx: Tx, vault: OrgVault, program: Program): Promise<State> {
   const rows = await tx.select().from(p135Records).where(eq(p135Records.orgId, program.orgId)).orderBy(p135Records.createdAt, p135Records.id);
@@ -32,11 +43,34 @@ interface Ctx {
   log: (type: string, payload?: unknown) => Promise<void>;
 }
 
+/** The same operations over a trial desk: everything lives in the visitor's one sealed blob. */
+const trialCtx = (desk: TrialDesk, now: Date): Ctx => {
+  const rows = (kind: RecordKind): { id: string }[] => (kind === "pilot" ? desk.state.pilots : desk.state.items);
+  return {
+    state: desk.state,
+    today: todayIn(desk.state.program.timeZone, now),
+    async create(kind, data) {
+      const id = randomUUID();
+      rows(kind).push({ ...data, id });
+      return id;
+    },
+    async save(kind, record) {
+      const i = rows(kind).findIndex((r) => r.id === record.id);
+      if (i < 0) throw new NotFoundError();
+      rows(kind)[i] = record;
+    },
+    async log(type) {
+      desk.log = [{ type, at: now.toISOString() }, ...desk.log].slice(0, TRIAL_LOG_LIMIT);
+    },
+  };
+};
+
 /**
  * Run inside the tenant transaction with the decrypted desk state. Row-level security scopes
  * every statement to the actor's organizations; a non-member finds no program and gets NotFound.
  */
-async function run<T>(actor: Actor, orgId: string, now: Date, fn: (c: Ctx) => Promise<T>): Promise<T> {
+async function run<T>(actor: DeskUser, orgId: string, now: Date, fn: (c: Ctx) => Promise<T>): Promise<T> {
+  if (isTrial(actor)) return updateTrial<TrialDesk, T>(actor, SLUG, (desk) => fn(trialCtx(desk, now)));
   return withTenant(principal(actor), async (tx) => {
     const [row] = await tx.select().from(p135Programs).where(eq(p135Programs.orgId, orgId));
     if (!row) throw new NotFoundError("Part 135 desk not found");
@@ -96,7 +130,8 @@ export interface Desk {
 }
 
 /** The desk state, or just the organization name when tracking has not started. NotFound for non-members. */
-export async function getDesk(actor: Actor, orgId: string): Promise<Desk> {
+export async function getDesk(actor: DeskUser, orgId: string): Promise<Desk> {
+  if (isTrial(actor)) return { orgName: "Trial desk", state: (await readTrial<TrialDesk>(actor, SLUG)).state };
   return withTenant(principal(actor), async (tx) => {
     const [org] = await tx
       .select({ name: organizations.name })
@@ -110,9 +145,24 @@ export async function getDesk(actor: Actor, orgId: string): Promise<Desk> {
   });
 }
 
-/** Start tracking for an organization. */
-export async function enroll(actor: Actor, orgId: string, input: { timeZone?: string }): Promise<void> {
-  const timeZone = TIME_ZONES.find((z) => z === input.timeZone) ?? fail("Time zone is not valid");
+const timeZoneOf = (v: string | undefined) => TIME_ZONES.find((z) => z === v) ?? fail("Time zone is not valid");
+
+/** Open a desk with no account. */
+export async function openTrial(input: { timeZone?: string }): Promise<TrialVisitor> {
+  const program: Program = { orgId: "trial", timeZone: timeZoneOf(input.timeZone) };
+  return createTrial(SLUG, { state: { program, pilots: [], items: [] }, log: [] } satisfies TrialDesk);
+}
+
+/** Start a desk for an organization with everything entered in a trial, then remove the trial. */
+export async function saveTrial(actor: Actor, orgId: string, visitor: TrialVisitor): Promise<void> {
+  const { state } = await readTrial<TrialDesk>(visitor, SLUG);
+  await enroll(actor, orgId, { timeZone: state.program.timeZone }, state);
+  await discardTrial(visitor);
+}
+
+/** Start tracking for an organization, optionally with the records of a trial desk. */
+export async function enroll(actor: Actor, orgId: string, input: { timeZone?: string }, carried?: Pick<State, "pilots" | "items">): Promise<void> {
+  const timeZone = timeZoneOf(input.timeZone);
   await withTenant(principal(actor), async (tx) => {
     const [member] = await tx.select().from(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.userId, actor.id)));
     if (!member) throw new NotFoundError("Organization not found");
@@ -120,10 +170,19 @@ export async function enroll(actor: Actor, orgId: string, input: { timeZone?: st
     if (existing) fail("This organization already has a Part 135 desk");
     await tx.insert(p135Programs).values({ orgId, timeZone, createdBy: actor.id });
     await tx.insert(p135Log).values({ orgId, actorId: actor.id, type: "enrolled" });
+    const rows = [...(carried?.items ?? []).map((row) => ({ kind: "item", row })), ...(carried?.pilots ?? []).map((row) => ({ kind: "pilot", row }))];
+    if (!rows.length) return;
+    const vault = await vaultFor(tx, orgId);
+    const start = Date.now();
+    await tx.insert(p135Records).values(
+      // Records load in creation order, so keep the order they were entered in.
+      rows.map(({ kind, row: { id, ...data } }, i) => ({ id, orgId, kind, dataEnc: vault.seal(data, context(kind, id)), createdAt: new Date(start + i) })),
+    );
+    await tx.insert(p135Log).values({ orgId, actorId: actor.id, type: "trial_records_saved" });
   });
 }
 
-export async function addPilot(actor: Actor, orgId: string, input: { name?: string; seat?: string }, now = new Date()): Promise<string> {
+export async function addPilot(actor: DeskUser, orgId: string, input: { name?: string; seat?: string }, now = new Date()): Promise<string> {
   return run(actor, orgId, now, async (c) => {
     const pilot: Pilot = { name: text(input.name, "Pilot name", 80), seat: seatOf(input.seat), entries: {} };
     if (c.state.pilots.filter((p) => !p.archivedOn).length >= LIMITS.pilots) fail(`A desk holds at most ${LIMITS.pilots} pilots`);
@@ -133,7 +192,7 @@ export async function addPilot(actor: Actor, orgId: string, input: { name?: stri
   });
 }
 
-export async function setSeat(actor: Actor, orgId: string, pilotId: string, input: { seat?: string }, now = new Date()): Promise<void> {
+export async function setSeat(actor: DeskUser, orgId: string, pilotId: string, input: { seat?: string }, now = new Date()): Promise<void> {
   await run(actor, orgId, now, async (c) => {
     const pilot = pilotIn(c, pilotId);
     const seat = seatOf(input.seat);
@@ -144,7 +203,7 @@ export async function setSeat(actor: Actor, orgId: string, pilotId: string, inpu
 }
 
 /** Archive or restore a pilot. Archived pilots leave the board and the counts; nothing is deleted. */
-export async function setPilotArchived(actor: Actor, orgId: string, pilotId: string, archived: boolean, now = new Date()): Promise<void> {
+export async function setPilotArchived(actor: DeskUser, orgId: string, pilotId: string, archived: boolean, now = new Date()): Promise<void> {
   await run(actor, orgId, now, async (c) => {
     const { archivedOn: _was, ...pilot } = pilotIn(c, pilotId);
     await c.save("pilot", archived ? { ...pilot, archivedOn: c.today } : pilot);
@@ -157,7 +216,7 @@ export async function setPilotArchived(actor: Actor, orgId: string, pilotId: str
  * not-applicable clears the item.
  */
 export async function recordEntry(
-  actor: Actor,
+  actor: DeskUser,
   orgId: string,
   pilotId: string,
   input: { item?: string; date?: string; due?: string; na?: boolean },
@@ -179,7 +238,7 @@ export async function recordEntry(
   });
 }
 
-export async function addItem(actor: Actor, orgId: string, input: { name?: string; months?: number }, now = new Date()): Promise<string> {
+export async function addItem(actor: DeskUser, orgId: string, input: { name?: string; months?: number }, now = new Date()): Promise<string> {
   return run(actor, orgId, now, async (c) => {
     const name = text(input.name, "Item name", 60);
     const months = input.months;
@@ -192,7 +251,7 @@ export async function addItem(actor: Actor, orgId: string, input: { name?: strin
 }
 
 /** Stop tracking an operator-defined item. Entries already recorded stay in each pilot's record. */
-export async function archiveItem(actor: Actor, orgId: string, itemId: string, now = new Date()): Promise<void> {
+export async function archiveItem(actor: DeskUser, orgId: string, itemId: string, now = new Date()): Promise<void> {
   await run(actor, orgId, now, async (c) => {
     const item = c.state.items.find((i) => i.id === itemId && !i.archivedOn) ?? fail("Tracked item not found");
     await c.save("item", { ...item, archivedOn: c.today });
@@ -210,7 +269,8 @@ export interface LogEntry {
   at: string;
 }
 
-export async function recentLog(actor: Actor, orgId: string, limit = 10): Promise<LogEntry[]> {
+export async function recentLog(actor: DeskUser, orgId: string, limit = 10): Promise<LogEntry[]> {
+  if (isTrial(actor)) return (await readTrial<TrialDesk>(actor, SLUG)).log.slice(0, limit);
   return withTenant(principal(actor), async (tx) => {
     const rows = await tx.select({ type: p135Log.type, at: p135Log.createdAt }).from(p135Log).where(eq(p135Log.orgId, orgId)).orderBy(desc(p135Log.createdAt)).limit(limit);
     return rows.map((r) => ({ type: r.type, at: r.at.toISOString() }));

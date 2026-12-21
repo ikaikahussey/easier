@@ -7,6 +7,7 @@ import { part135Enabled } from "./part-135/service";
  * responsible official enters facts and signs.
  */
 export interface ProgramDefinition {
+  /** Also the public address: /part-120 describes the desk and /part-120/desk is its trial. */
   slug: string;
   /** Brand line, e.g. "Easier Compliance". */
   line: string;
@@ -16,8 +17,6 @@ export interface ProgramDefinition {
   signedBy: string;
   status: "live" | "beta";
   href: (orgId: string) => string;
-  /** A public page that describes the program, when it has one. */
-  publicHref?: string;
   enabled: () => boolean;
 }
 
@@ -30,7 +29,6 @@ export const PROGRAMS: ProgramDefinition[] = [
     signedBy: "your own designated employer representative",
     status: "beta",
     href: (orgId) => `/p120/${orgId}`,
-    publicHref: "/part-120",
     enabled: part120Enabled,
   },
   {
@@ -44,6 +42,12 @@ export const PROGRAMS: ProgramDefinition[] = [
     enabled: part135Enabled,
   },
 ];
+
+export function getProgram(slug: string): ProgramDefinition {
+  const p = PROGRAMS.find((x) => x.slug === slug);
+  if (!p) throw new Error(`Unknown program: ${slug}`);
+  return p;
+}
 
 /** Programs switched on for this deployment. */
 export const activePrograms = () => PROGRAMS.filter((p) => p.enabled());

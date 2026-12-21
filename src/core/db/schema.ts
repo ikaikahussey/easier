@@ -91,6 +91,16 @@ export const throttleEvents = pgTable("throttle_events", {
   createdAt: createdAt(),
 });
 
+/** A compliance desk used before there is an account (src/core/services/trials.ts). Sealed under the master key. System access only. */
+export const trialDesks = pgTable("trial_desks", {
+  id: id(),
+  tokenHash: text("token_hash").notNull().unique(),
+  program: text("program").notNull(),
+  dataEnc: text("data_enc").notNull(),
+  createdAt: createdAt(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
 /** Launch waitlist. System access only: the restricted app role has no grant on this table. */
 export const waitlist = pgTable("waitlist", {
   email: text("email").primaryKey(),

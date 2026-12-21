@@ -56,6 +56,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
               <p className="mt-2 text-sm">{p.tagline}</p>
               <p className="mt-3 text-sm font-bold">{FROM[p.slug]}</p>
               <p className="mt-1 text-xs text-muted">Signed by: {p.reviewerCredentials.join(", ")}</p>
+              <p className="mt-3 text-sm font-bold">
+                <Link href={`/${p.slug}`}>Preview it with your own numbers</Link>
+              </p>
               {!status.open && <p className="mt-3 border-l-4 border-shadow bg-accent-soft px-3 py-2 text-sm">{status.reason}</p>}
             </Card>
           );
@@ -65,7 +68,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
             <h2 className="text-2xl">{p.name}</h2>
             <p className="mt-2 text-sm">{p.tagline}</p>
             <p className="mt-3 text-sm font-bold">
-              {actor ? "Open it from your organization page" : p.publicHref ? <Link href={p.publicHref}>What the desk does</Link> : "Sign in to open it from your organization page"}
+              {actor ? "Open it from your organization page, or " : ""}
+              <Link href={`/${p.slug}`}>{actor ? "see its public page" : "Open a desk, no account needed"}</Link>
             </p>
             <p className="mt-1 text-xs text-muted">Signed by: {p.signedBy}</p>
           </Card>
@@ -161,7 +165,14 @@ const PROMISES: [string, string][] = [
   ["Workers paid in", "On every job, we contribute toward worker retirement what Social Security payroll tax would have paid on the hours the software saves."],
 ];
 
-/** Public pre-launch page. Everything else requires an invited sign-in. */
+/** What a visitor can use today without an account: every desk that is switched on, and the two previews. */
+const TRY_NOW = (): [href: string, name: string, what: string][] => [
+  ...activePrograms().map((p): [string, string, string] => [`/${p.slug}`, p.name, p.tagline]),
+  ["/form-990", "Form 990 preview", "Upload a trial balance to see which return your nonprofit files and your numbers on its lines."],
+  ["/books", "Nonprofit books preview", "Upload a trial balance to see your statements of activities and financial position."],
+];
+
+/** Public pre-launch page: the trials and previews, and a waitlist. Accounts are by invitation. */
 function Teaser({ joined, error }: { joined?: string; error?: string }) {
   const hero = (
     <section className="mx-auto max-w-6xl px-4 pb-12 pt-6 sm:pt-10" aria-labelledby="hero">
@@ -181,6 +192,21 @@ function Teaser({ joined, error }: { joined?: string; error?: string }) {
   );
   return (
     <Shell hero={hero}>
+      <section aria-labelledby="now" className="mb-10">
+        <h2 id="now" className="text-2xl uppercase">Try it now</h2>
+        <p className="mt-1 max-w-[62ch] text-sm text-muted">No account needed to start.</p>
+        <ul className="mt-5 grid gap-x-8 gap-y-6 sm:grid-cols-2">
+          {TRY_NOW().map(([href, name, what]) => (
+            <li key={href} className="border-t-4 border-accent pt-3">
+              <Link href={href} className="text-lg font-bold">
+                {name}
+              </Link>
+              <p className="mt-1 text-sm">{what}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
       <section aria-labelledby="coming">
         <h2 id="coming" className="text-2xl uppercase">What&apos;s coming</h2>
         <p className="mt-1 max-w-[62ch] text-sm text-muted">

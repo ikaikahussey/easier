@@ -3,6 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import type { OrgVault } from "@/core/crypto";
 import { isIsoDate } from "@/core/dates";
 import { withTenant, type Tx } from "@/core/db/client";
+import { createTrial, discardTrial, isTrial, readTrial, updateTrial, type TrialVisitor } from "@/core/services/trials";
 import { memberships, organizations, p120Log, p120Programs, p120Records, users } from "@/core/db/schema";
 import { ForbiddenError, NotFoundError, principal, ValidationError, vaultFor, type Actor } from "@/core/services/context";
 import {
@@ -68,30 +69,65 @@ export const termsCurrent = (p: Program) => p.termsHash === termsHash();
 
 const context = (kind: string, id: string) => `p120:${kind}:${id}`;
 
+/** A signed-in member of the employer, or a visitor trying the desk before creating an account. */
+export type DeskUser = Actor | TrialVisitor;
+
+const SLUG = "part-120";
+interface TrialDesk {
+  state: State;
+  log: { at: string; type: string }[];
+}
+const TRIAL_LOG_LIMIT = 50;
+
+const buckets = (state: State): Record<RecordKind, { id: string }[]> => ({
+  person: state.people,
+  test: state.tests,
+  draw: state.draws,
+  incident: state.incidents,
+  contractor: state.contractors,
+  filing: state.filings,
+});
+
 async function loadState(tx: Tx, vault: OrgVault, program: Program): Promise<State> {
   const rows = await tx.select().from(p120Records).where(eq(p120Records.orgId, program.orgId)).orderBy(p120Records.createdAt, p120Records.id);
   const state: State = { program, people: [], tests: [], draws: [], incidents: [], contractors: [], filings: [] };
-  const bucket: Record<RecordKind, { id: string }[]> = {
-    person: state.people,
-    test: state.tests,
-    draw: state.draws,
-    incident: state.incidents,
-    contractor: state.contractors,
-    filing: state.filings,
-  };
+  const bucket = buckets(state);
   for (const r of rows) bucket[r.kind as RecordKind]?.push({ ...vault.open<object>(r.dataEnc, context(r.kind, r.id)), id: r.id });
   return state;
 }
 
 interface Ctx {
-  tx: Tx;
   state: State;
   today: IsoDate;
   now: Date;
   create: <T extends object>(kind: RecordKind, data: T, id?: string) => Promise<string>;
   save: <T extends { id: string }>(kind: RecordKind, row: T) => Promise<void>;
   log: (type: string, payload?: unknown) => Promise<void>;
+  setMisNotified: (notified: boolean) => Promise<void>;
 }
+
+/** The same operations over a trial desk: everything lives in the visitor's one sealed blob. */
+const trialCtx = (desk: TrialDesk, now: Date): Ctx => ({
+  state: desk.state,
+  now,
+  today: todayIn(desk.state.program.timeZone, now),
+  async create(kind, data, id = randomUUID()) {
+    buckets(desk.state)[kind].push({ ...data, id });
+    return id;
+  },
+  async save(kind, row) {
+    const rows = buckets(desk.state)[kind];
+    const i = rows.findIndex((r) => r.id === row.id);
+    if (i < 0) throw new NotFoundError();
+    rows[i] = row;
+  },
+  async log(type) {
+    desk.log = [{ at: now.toISOString(), type }, ...desk.log].slice(0, TRIAL_LOG_LIMIT);
+  },
+  async setMisNotified(notified) {
+    desk.state.program.misNotified = notified;
+  },
+});
 
 function assertClient(actor: Actor) {
   if (actor.role !== "client") throw new ForbiddenError("Only the employer's own people can open its Part 120 program");
@@ -102,7 +138,8 @@ function assertClient(actor: Actor) {
  * scopes every statement to the actor's organizations. Nothing runs until the employer has
  * accepted the terms currently in force.
  */
-async function run<T>(actor: Actor, orgId: string, now: Date, fn: (c: Ctx) => Promise<T>): Promise<T> {
+async function run<T>(actor: DeskUser, orgId: string, now: Date, fn: (c: Ctx) => Promise<T>): Promise<T> {
+  if (isTrial(actor)) return updateTrial<TrialDesk, T>(actor, SLUG, (desk) => fn(trialCtx(desk, now)));
   assertClient(actor);
   return withTenant(principal(actor), async (tx) => {
     const [row] = await tx.select().from(p120Programs).where(eq(p120Programs.orgId, orgId));
@@ -112,7 +149,6 @@ async function run<T>(actor: Actor, orgId: string, now: Date, fn: (c: Ctx) => Pr
     if (!termsCurrent(program)) throw new ForbiddenError("Your designated employer representative must accept the current Part 120 terms before the desk can be used");
     const state = await loadState(tx, vault, program);
     const c: Ctx = {
-      tx,
       state,
       now,
       today: todayIn(program.timeZone, now),
@@ -132,6 +168,9 @@ async function run<T>(actor: Actor, orgId: string, now: Date, fn: (c: Ctx) => Pr
       async log(type, payload) {
         const id = randomUUID();
         await tx.insert(p120Log).values({ id, orgId, actorId: actor.id, type, payloadEnc: payload === undefined ? null : vault.seal(payload, context("log", id)) });
+      },
+      async setMisNotified(notified) {
+        await tx.update(p120Programs).set({ misNotified: notified }).where(eq(p120Programs.orgId, orgId));
       },
     };
     return fn(c);
@@ -179,7 +218,11 @@ export interface Desk {
 }
 
 /** The program and its state, or just the organization name when it has not enrolled. NotFound for non-members. */
-export async function getDesk(actor: Actor, orgId: string): Promise<Desk> {
+export async function getDesk(actor: DeskUser, orgId: string): Promise<Desk> {
+  if (isTrial(actor)) {
+    const { state } = await readTrial<TrialDesk>(actor, SLUG);
+    return { orgName: "Trial desk", program: state.program, state, isDer: true };
+  }
   assertClient(actor);
   return withTenant(principal(actor), async (tx) => {
     const [org] = await tx
@@ -197,27 +240,78 @@ export async function getDesk(actor: Actor, orgId: string): Promise<Desk> {
   });
 }
 
+type EnrollmentInput = { operation?: string; registrationKind?: string; registrationRef?: string; timeZone?: string } & TermsAcceptance;
+
+const settings = (input: { operation?: string; timeZone?: string }) => ({
+  operation: oneOf(input.operation, Object.keys(OPERATIONS) as Operation[], "Operation type"),
+  timeZone: oneOf(input.timeZone, TIME_ZONES, "Time zone"),
+});
+const registration = (input: EnrollmentInput) => ({
+  registrationKind: oneOf(input.registrationKind, ["a449", "registration"] as const, "Registration type"),
+  registrationRef: text(input.registrationRef, "Registration reference", 80),
+});
+
 /** Start the program. The person who enrolls becomes the designated employer representative. */
-export async function enroll(
+export async function enroll(actor: Actor, orgId: string, input: EnrollmentInput): Promise<void> {
+  const terms = acceptance(input);
+  await startProgram(actor, orgId, { ...settings(input), ...registration(input), ...terms });
+}
+
+async function startProgram(
   actor: Actor,
   orgId: string,
-  input: { operation?: string; registrationKind?: string; registrationRef?: string; timeZone?: string } & TermsAcceptance,
+  values: Omit<typeof p120Programs.$inferInsert, "orgId" | "derUserId" | "termsAcceptedBy">,
+  /** Records from a trial desk to store with the new program. */
+  carried: { kind: RecordKind; row: { id: string } }[] = [],
 ): Promise<void> {
   assertClient(actor);
-  const terms = acceptance(input);
-  const operation = oneOf(input.operation, Object.keys(OPERATIONS) as Operation[], "Operation type");
-  const registrationKind = oneOf(input.registrationKind, ["a449", "registration"] as const, "Registration type");
-  const registrationRef = text(input.registrationRef, "Registration reference", 80);
-  const timeZone = oneOf(input.timeZone, TIME_ZONES, "Time zone");
   await withTenant(principal(actor), async (tx) => {
     const [member] = await tx.select().from(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.userId, actor.id)));
     if (!member) throw new NotFoundError("Organization not found");
     const [existing] = await tx.select().from(p120Programs).where(eq(p120Programs.orgId, orgId));
     if (existing) fail("This organization already has a Part 120 program");
-    await tx.insert(p120Programs).values({ orgId, operation, registrationKind, registrationRef, derUserId: actor.id, timeZone, ...terms, termsAcceptedBy: actor.id });
+    await tx.insert(p120Programs).values({ orgId, ...values, derUserId: actor.id, termsAcceptedBy: actor.id });
     await tx.insert(p120Log).values({ orgId, actorId: actor.id, type: "enrolled" });
     await tx.insert(p120Log).values({ orgId, actorId: actor.id, type: "terms_accepted" });
+    if (!carried.length) return;
+    const vault = await vaultFor(tx, orgId);
+    const start = Date.now();
+    await tx.insert(p120Records).values(
+      // Records load in creation order, so keep the order they were entered in.
+      carried.map(({ kind, row: { id, ...data } }, i) => ({ id, orgId, kind, dataEnc: vault.seal(data, context(kind, id)), createdAt: new Date(start + i) })),
+    );
+    await tx.insert(p120Log).values({ orgId, actorId: actor.id, type: "trial_records_saved" });
   });
+}
+
+// ── Trial desk ───────────────────────────────────────────────────────────────
+
+/** Open a desk with no account. Nothing here is a compliance record until it is saved to an enrolled program. */
+export async function openTrial(input: { operation?: string; timeZone?: string }): Promise<TrialVisitor> {
+  const program: Program = { ...settings(input), orgId: "trial", registrationKind: "a449", registrationRef: "", derUserId: "trial", misNotified: false };
+  return createTrial(SLUG, { state: { program, people: [], tests: [], draws: [], incidents: [], contractors: [], filings: [] }, log: [] } satisfies TrialDesk);
+}
+
+/** Refuses bad enrollment answers before the caller creates an organization for them. */
+export function checkEnrollment(input: EnrollmentInput): void {
+  registration(input);
+  acceptance(input);
+}
+
+/**
+ * Enroll an organization with the records from a trial desk, then remove the trial.
+ *
+ * Practice draws and the tests they selected stay behind. A trial can be opened any number of
+ * times, so carrying a draw over would let someone repeat it until they liked the names.
+ */
+export async function saveTrial(actor: Actor, orgId: string, visitor: TrialVisitor, input: EnrollmentInput): Promise<void> {
+  const terms = acceptance(input);
+  const { state } = await readTrial<TrialDesk>(visitor, SLUG);
+  const kept: State = { ...state, draws: [], tests: state.tests.filter((t) => !t.drawId) };
+  const carried = (Object.entries(buckets(kept)) as [RecordKind, { id: string }[]][]).flatMap(([kind, rows]) => rows.map((row) => ({ kind, row })));
+  const { operation, timeZone, misNotified } = state.program;
+  await startProgram(actor, orgId, { operation, timeZone, misNotified, ...registration(input), ...terms }, carried);
+  await discardTrial(visitor);
 }
 
 export interface TermsAcceptance {
@@ -250,14 +344,14 @@ export async function acceptTerms(actor: Actor, orgId: string, input: TermsAccep
   });
 }
 
-const requireDer = (actor: Actor, c: Ctx) => {
-  if (c.state.program.derUserId !== actor.id) throw new ForbiddenError("Only the designated employer representative can do this");
+const requireDer = (actor: DeskUser, c: Ctx) => {
+  if (!isTrial(actor) && c.state.program.derUserId !== actor.id) throw new ForbiddenError("Only the designated employer representative can do this");
 };
 
 // ── Roster ───────────────────────────────────────────────────────────────────
 
 export async function addPerson(
-  actor: Actor,
+  actor: DeskUser,
   orgId: string,
   input: { name?: string; title?: string; functions?: string[]; supervisor?: boolean; medical?: boolean; airman?: boolean; hiredOn?: string; contractorId?: string },
   now = new Date(),
@@ -296,7 +390,7 @@ type PersonStep =
   | { step: "separate"; on?: string };
 
 /** One documented step in a person's file. Each is a fact the employer attests to; nothing is inferred. */
-export async function recordPersonStep(actor: Actor, orgId: string, personId: string, input: PersonStep, now = new Date()): Promise<void> {
+export async function recordPersonStep(actor: DeskUser, orgId: string, personId: string, input: PersonStep, now = new Date()): Promise<void> {
   await run(actor, orgId, now, async (c) => {
     const p = personIn(c, personId);
     switch (input.step) {
@@ -354,7 +448,7 @@ export async function recordPersonStep(actor: Actor, orgId: string, personId: st
  * Put a person on safety-sensitive duty. This is the gate: it refuses unless the
  * clearance rules pass on the day of the assignment.
  */
-export async function assignDuty(actor: Actor, orgId: string, personId: string, input: { on?: string }, now = new Date()): Promise<void> {
+export async function assignDuty(actor: DeskUser, orgId: string, personId: string, input: { on?: string }, now = new Date()): Promise<void> {
   await run(actor, orgId, now, async (c) => {
     const p = personIn(c, personId);
     if (p.firstDutyOn) fail("This person is already assigned to duty");
@@ -370,7 +464,7 @@ export async function assignDuty(actor: Actor, orgId: string, personId: string, 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 export async function orderTest(
-  actor: Actor,
+  actor: DeskUser,
   orgId: string,
   input: { personId?: string; reason?: string; substance?: string; on?: string },
   now = new Date(),
@@ -393,7 +487,7 @@ const RESULTS: Record<Substance, TestResult[]> = {
 
 /** Record when the specimen was collected. For event tests this is checked against the event's clocks. */
 export async function recordCollection(
-  actor: Actor,
+  actor: DeskUser,
   orgId: string,
   testId: string,
   input: { collectedLocal?: string; delayReason?: string },
@@ -417,7 +511,7 @@ export async function recordCollection(
   });
 }
 
-export async function recordNotAdministered(actor: Actor, orgId: string, testId: string, input: { reason?: string }, now = new Date()): Promise<void> {
+export async function recordNotAdministered(actor: DeskUser, orgId: string, testId: string, input: { reason?: string }, now = new Date()): Promise<void> {
   await run(actor, orgId, now, async (c) => {
     const t = testIn(c, testId);
     if (t.collectedAt || t.result || t.notAdministeredReason) fail("This test is already closed");
@@ -429,7 +523,7 @@ export async function recordNotAdministered(actor: Actor, orgId: string, testId:
 
 /** Record the verified result. Only the medical review officer's verified result, or the confirmed alcohol result, belongs here. */
 export async function recordResult(
-  actor: Actor,
+  actor: DeskUser,
   orgId: string,
   testId: string,
   input: { result?: string; verifiedOn?: string; collectedOn?: string },
@@ -456,7 +550,7 @@ export async function recordResult(
   });
 }
 
-export async function markReported(actor: Actor, orgId: string, testId: string, input: { to?: string; on?: string }, now = new Date()): Promise<void> {
+export async function markReported(actor: DeskUser, orgId: string, testId: string, input: { to?: string; on?: string }, now = new Date()): Promise<void> {
   await run(actor, orgId, now, async (c) => {
     const t = testIn(c, testId);
     if (t.result !== "positive" && t.result !== "refusal") fail("This test has no reportable result");
@@ -471,7 +565,7 @@ export async function markReported(actor: Actor, orgId: string, testId: string, 
 // ── Random draws ─────────────────────────────────────────────────────────────
 
 /** Run this quarter's random draw. One draw per quarter; selections become open tests. */
-export async function runDraw(actor: Actor, orgId: string, now = new Date(), pick: (n: number) => number = randomInt): Promise<string> {
+export async function runDraw(actor: DeskUser, orgId: string, now = new Date(), pick: (n: number) => number = randomInt): Promise<string> {
   return run(actor, orgId, now, async (c) => {
     const year = Number(c.today.slice(0, 4));
     const period = quarterOf(c.today);
@@ -494,7 +588,7 @@ export async function runDraw(actor: Actor, orgId: string, now = new Date(), pic
 // ── Events ───────────────────────────────────────────────────────────────────
 
 export async function logIncident(
-  actor: Actor,
+  actor: DeskUser,
   orgId: string,
   input: { kind?: string; personId?: string; occurredLocal?: string; note?: string; testingRequired?: boolean },
   now = new Date(),
@@ -521,7 +615,7 @@ export async function logIncident(
 
 // ── Contractors ──────────────────────────────────────────────────────────────
 
-export async function addContractor(actor: Actor, orgId: string, input: { name?: string; work?: string; functions?: string[] }, now = new Date()): Promise<string> {
+export async function addContractor(actor: DeskUser, orgId: string, input: { name?: string; work?: string; functions?: string[] }, now = new Date()): Promise<string> {
   return run(actor, orgId, now, async (c) => {
     const contractor: Contractor = { name: text(input.name, "Contractor name", 120), work: text(input.work, "Work performed", 200), functions: functions(input.functions), coverage: "none" };
     const id = await c.create("contractor", contractor);
@@ -531,7 +625,7 @@ export async function addContractor(actor: Actor, orgId: string, input: { name?:
 }
 
 export async function setCoverage(
-  actor: Actor,
+  actor: DeskUser,
   orgId: string,
   contractorId: string,
   input: { coverage?: string; evidenceRef?: string; evidenceOn?: string },
@@ -567,10 +661,10 @@ export async function fileMis(actor: Actor, orgId: string, input: { year?: numbe
   });
 }
 
-export async function setMisNotified(actor: Actor, orgId: string, notified: boolean, now = new Date()): Promise<void> {
+export async function setMisNotified(actor: DeskUser, orgId: string, notified: boolean, now = new Date()): Promise<void> {
   await run(actor, orgId, now, async (c) => {
     requireDer(actor, c);
-    await c.tx.update(p120Programs).set({ misNotified: notified }).where(eq(p120Programs.orgId, orgId));
+    await c.setMisNotified(notified);
     await c.log("mis_notice", { notified });
   });
 }
@@ -605,7 +699,8 @@ export interface LogEntry {
   actor: string;
 }
 
-export async function recentLog(actor: Actor, orgId: string, limit = 25): Promise<LogEntry[]> {
+export async function recentLog(actor: DeskUser, orgId: string, limit = 25): Promise<LogEntry[]> {
+  if (isTrial(actor)) return (await readTrial<TrialDesk>(actor, SLUG)).log.slice(0, limit).map((l) => ({ at: new Date(l.at), type: l.type, actor: "You" }));
   assertClient(actor);
   return withTenant(principal(actor), async (tx) => {
     const rows = await tx
