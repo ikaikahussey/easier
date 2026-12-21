@@ -111,7 +111,13 @@ export async function requestLogin(rawEmail: string): Promise<string | undefined
   });
 }
 
-export async function consumeLogin(token: string): Promise<Actor | undefined> {
+/**
+ * `signedInAs` is the account already signed in on the browser that opened the link. When the
+ * link verifies an account for the first time, a password set at registration survives only if
+ * that same browser holds the account's session: otherwise the password may have been chosen by
+ * someone else who registered this address first.
+ */
+export async function consumeLogin(token: string, opts: { signedInAs?: string } = {}): Promise<Actor | undefined> {
   return withSystem(async (tx) => {
     const [row] = await tx
       .update(loginTokens)
@@ -124,7 +130,13 @@ export async function consumeLogin(token: string): Promise<Actor | undefined> {
     if (existing) {
       const patch: Partial<typeof users.$inferInsert> = {};
       if (role && existing.role !== role) patch.role = role;
-      if (!existing.emailVerifiedAt) patch.emailVerifiedAt = new Date();
+      if (!existing.emailVerifiedAt) {
+        patch.emailVerifiedAt = new Date();
+        // A password set before anyone proved control of this address may belong to someone else
+        // who registered it first. Drop it unless this browser registered the account; the owner
+        // then sets their own after this link.
+        if (existing.passwordHash && opts.signedInAs !== existing.id) Object.assign(patch, { passwordHash: null, passwordSetAt: null });
+      }
       if (Object.keys(patch).length) await tx.update(users).set(patch).where(eq(users.id, existing.id));
       return toActor(existing, role ?? (existing.role as Role), true);
     }
@@ -163,11 +175,14 @@ export async function signUp(
   return withSystem(async (tx) => {
     const [existing] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
     if (existing) return undefined;
+    // Staff accounts start only from an emailed link, so a staff role is never granted to
+    // someone who has not proved control of the address. Same response as "no access".
+    if (configuredRole(email)) return undefined;
     if (!hasAccess(email)) {
       await tx.insert(waitlist).values({ email, kind: "nonprofit" }).onConflictDoNothing();
       return undefined;
     }
-    const role = configuredRole(email) ?? "client";
+    const role = "client";
     const [created] = await tx
       .insert(users)
       .values({ email, name, role, passwordHash, passwordSetAt: new Date(), termsVersion: terms.version, termsHash: terms.hash, termsAcceptedAt: new Date() })
@@ -240,7 +255,8 @@ export async function loginWithPassword(rawEmail: string, password: string): Pro
     const ok = verifyPassword(password, u?.passwordHash); // runs scrypt even when there is no user
     await tx.insert(loginAttempts).values({ email, succeeded: ok });
     if (!ok || !u) return undefined;
-    const role = configuredRole(u.email);
+    // A configured staff role applies only once the address is proved by an emailed link.
+    const role = u.emailVerifiedAt ? configuredRole(u.email) : undefined;
     if (role && u.role !== role) await tx.update(users).set({ role }).where(eq(users.id, u.id));
     return toActor(u, role ?? (u.role as Role));
   });

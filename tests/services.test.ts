@@ -542,12 +542,14 @@ describe("authentication", () => {
     expect(await signUp("new.client@x.org", "another password entirely", undefined, T)).toBeUndefined();
     expect(await loginWithPassword("new.client@x.org", "another password entirely")).toBeUndefined();
     // The verification link signs in and marks the address verified.
-    expect(await consumeLogin(reg.token)).toMatchObject({ id: reg.actor.id, emailVerified: true });
+    // Opened in the browser that registered: the password set at sign-up is kept.
+    expect(await consumeLogin(reg.token, { signedInAs: reg.actor.id })).toMatchObject({ id: reg.actor.id, emailVerified: true });
+    expect(await loginWithPassword("new.client@x.org", "a perfectly fine password")).toMatchObject({ id: reg.actor.id });
     expect(await requestVerification(reg.actor.id)).toBeUndefined(); // already verified
     expect((await createOrganization((await getActor(reg.actor.id))!, { name: "Confirmed Org" })).name).toBe("Confirmed Org");
-    // A staff email registering gets its configured role.
+    // A staff email cannot be registered with a password; staff start from an emailed link.
     process.env.REVIEWER_EMAILS = "signup.reviewer@easier.company";
-    expect((await signUp("signup.reviewer@easier.company", "reviewer password here", undefined, T))!.actor.role).toBe("reviewer");
+    expect(await signUp("signup.reviewer@easier.company", "reviewer password here", undefined, T)).toBeUndefined();
   });
 
   it("requires the current site terms before an account created by an emailed link adds an organization", async () => {
