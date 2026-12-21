@@ -4,6 +4,7 @@ import { withSystem, type Tx } from "../db/client";
 import { engagements, events, funnelCounts, organizations, p120Programs, p135Programs, throttleEvents, users, waitlist } from "../db/schema";
 import { PRODUCTS } from "@/products";
 import { activePrograms, PROGRAMS } from "@/programs";
+import { FUEL_TANKS } from "@/programs/fuel-tanks/self-check";
 import { throttleKey } from "./auth";
 import { ForbiddenError, type Actor } from "./context";
 
@@ -15,14 +16,14 @@ import { ForbiddenError, type Actor } from "./context";
  * keeps anyway (accounts, desks, engagements, invoices), so they cannot drift from them. Only
  * dates, statuses, and invoice amounts are read; no client content is opened.
  */
-export const COUNTED_STEPS = ["visit", "try", "save"] as const;
+export const COUNTED_STEPS = ["visit", "try", "save", "ask"] as const;
 export type CountedStep = (typeof COUNTED_STEPS)[number];
 export const HOME = "home";
 
 const DAY_MS = 24 * 3600_000;
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
-export const isFunnelLine = (line: string) => line === HOME || PRODUCTS.some((p) => p.slug === line) || PROGRAMS.some((p) => p.slug === line);
+export const isFunnelLine = (line: string) => line === HOME || line === FUEL_TANKS.slug || PRODUCTS.some((p) => p.slug === line) || PROGRAMS.some((p) => p.slug === line);
 
 /**
  * Counts a visitor at a step, once per network address per UTC day. As with the abuse throttle,
@@ -56,6 +57,8 @@ export interface LineFunnel {
   steps: FunnelStep[];
   /** Money collected in the period; undefined for a program, which is priced but not billed yet. */
   paidCents?: number;
+  /** Said under the steps, in place of the money collected. */
+  note?: string;
 }
 
 export interface FunnelReport {
@@ -133,7 +136,16 @@ export async function funnelReport(actor: Actor, days: number, now = new Date())
         paidCents: paid.reduce((t, e) => t + e.invoice!.amountCents, 0),
       };
     });
-    return { since, countingSince: first?.day ?? undefined, site, lines: [...programs, ...products] };
+    const fuelTanks: LineFunnel = {
+      ...FUEL_TANKS,
+      steps: [
+        { label: "Visited the page", count: at(FUEL_TANKS.slug, "visit") },
+        { label: "Finished the self-check", count: at(FUEL_TANKS.slug, "try") },
+        { label: "Asked to be contacted", count: at(FUEL_TANKS.slug, "ask") },
+      ],
+      note: "No purchase step: this service does not exist yet.",
+    };
+    return { since, countingSince: first?.day ?? undefined, site, lines: [...programs, ...products, fuelTanks] };
   });
 }
 

@@ -9,7 +9,7 @@ import { STATUSES, type Status } from "@/core/workflow";
 import { Button, Card, Notice, PageTitle, Shell, StatusBadge, inputClass } from "@/ui/components";
 import { FUNNEL_PERIODS, FunnelCard } from "@/ui/funnel-card";
 import { requireAdmin } from "@/ui/session";
-import { siteIsOpen } from "@/core/services/auth";
+import { siteIsOpen, waitlistRequests } from "@/core/services/auth";
 import { readiness } from "@/launch";
 
 /** The pilot gate: a full Form 990 must take a reviewer under this many hours. */
@@ -20,7 +20,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const actor = await requireAdmin();
   const { error, days: asked } = await searchParams;
   const days = FUNNEL_PERIODS.find((d) => String(d) === asked) ?? 30;
-  const [m, reviewers, funnel] = await Promise.all([pilotMetrics(actor), listReviewers(actor), funnelReport(actor, days)]);
+  const [m, reviewers, funnel, tankRequests] = await Promise.all([pilotMetrics(actor), listReviewers(actor), funnelReport(actor, days), waitlistRequests(actor, "fuel_tanks")]);
   const who = new Map(reviewers.map((r) => [r.id, r.name ?? r.email]));
   const full990 = m.signed.find((s) => s.tier === "Form 990");
   const pledgeAccrued = m.rows.filter((r) => SIGNED.includes(r.status)).reduce((t, r) => t + r.pledgeCents, 0);
@@ -67,6 +67,20 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       </Card>
 
       <FunnelCard report={funnel} days={days} />
+
+      <Card title="Fuel tank requests" aside={`${tankRequests.length} so far`}>
+        {tankRequests.length ? (
+          <ul className="space-y-1 text-sm">
+            {tankRequests.map((r) => (
+              <li key={r.email}>
+                <a href={`mailto:${r.email}`}>{r.email}</a> <span className="text-muted">{r.createdAt.toISOString().slice(0, 10)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted">No one has asked to be contacted yet.</p>
+        )}
+      </Card>
 
       <Card title="Pilot gate">
         <dl className="grid gap-4 text-sm sm:grid-cols-4">

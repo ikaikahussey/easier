@@ -791,6 +791,20 @@ async function funnel(rita) {
   assert.equal((await post(visitor, "books visit", { "sec-fetch-site": "cross-site" })).status, 400);
   assert.equal((await post(rita, "books visit")).status, 204); // accepted, not counted: staff
 
+  // Fuel tank demand test: the self-check and the request work without JavaScript, and /admin shows both.
+  const owner = new Browser();
+  owner.address = "198.51.100.21";
+  const tanks = await owner.get("/fuel-tanks");
+  assert.match(text(tanks), /This service is not available yet/);
+  const radios = tanks.doc.querySelectorAll("input[type=radio]").map((r) => r.getAttribute("name"));
+  const answers = Object.fromEntries(radios.map((n) => [n, "yes"]));
+  const check = (f) => !!f.querySelector("input[type=radio]");
+  assert.match(text(await owner.submit(tanks, check, { ...answers, overfill: "no", corrosion: "na" })), /8 of 9 in place.*Needs attention.*overfill/);
+  const { overfill: _, ...partial } = answers;
+  assert.match(text(await owner.submit(tanks, check, partial)), /Answer every question to see your result\. 1 left\./);
+  const asked = await owner.submit(tanks, (f) => !!f.querySelector("input[name=email]"), { email: "owner@station.example" });
+  assert.match(text(asked), /Request received/);
+
   const { b: ada } = await signIn("ada@easier.company");
   const page = await ada.get("/admin?days=7");
   const counts = (title) => {
@@ -803,6 +817,8 @@ async function funnel(rita) {
   const [, tried, , saved] = counts("Part 120 Compliance Desk");
   assert.ok(tried >= 1 && saved >= 1, "trial desk or saved desk not counted");
   assert.match(text(page), /this desk is not billed yet/);
+  assert.deepEqual(counts("Fuel tank page (demand test)").slice(1), [1, 1]);
+  assert.match(text(page), /Fuel tank requests.*owner@station\.example/);
 }
 
 /** Second phase: the same database with SITE_ACCESS=open and no preparer of record named. */
