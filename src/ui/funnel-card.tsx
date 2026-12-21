@@ -57,7 +57,7 @@ export function FunnelCard({ report, days }: { report: FunnelReport; days: numbe
             key={l.slug}
             title={l.name}
             steps={l.steps}
-            note={l.paidCents === undefined ? "No purchase step: this desk has no price and no invoice yet." : `${formatUsdCents(l.paidCents)} collected.`}
+            note={l.paidCents === undefined ? "No purchase step: this desk is not billed yet." : `${formatUsdCents(l.paidCents)} collected.`}
           />
         ))}
       </div>

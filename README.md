@@ -100,7 +100,7 @@ It is a program, not a product: there is no engagement, quote, draft, or reviewe
 
 **Terms.** The employer accepts `src/programs/part-120/terms.ts` at enrollment; the program row stores the version, a hash of the text shown, the signer, and the time. If the text changes, the desk pauses for that employer (nothing is decrypted or recorded) until its representative accepts the new text. The text is a draft for counsel to review.
 
-**Operator page.** `/part-120` is public when the flag is on: it opens a trial desk (see "Product addresses and trials"), says what the desk does and does not do, shows no prices, and takes access requests, which join the waitlist as `aviation`.
+**Operator page.** `/part-120` is public when the flag is on: it opens a trial desk (see "Product addresses and trials"), says what the desk does and does not do, shows the price by headcount, and takes access requests, which join the waitlist as `aviation`.
 
 **Not built:** document intake (custody forms, review officer letters), follow-up test schedules from a substance abuse professional's plan, accidents involving several employees in one entry, API tokens for scheduling systems, deletion of records past retention, and transfer of the DER role.
 
@@ -140,7 +140,8 @@ Like Part 120 it is a program, not a product: no engagement, quote, draft, or re
 
 - The first two rows are daily totals in `funnel_counts`: a day, a product, a step, and a number. A visitor counts once per network address per day, using the same one-day address hash as the throttles. No cookie, no third party, and nothing the visitor enters.
 - Staff and preview deployments are not counted. Client accounts made for testing are.
-- Compliance desks end at "saved": they have no price and no invoice, so there is no purchase to count.
+- Compliance desks end at "saved": they have a published price but are not billed during the beta, so there is no purchase to count.
+- Compliance desk prices are set per program in `src/programs/index.ts`; `src/programs/pricing.ts` records what they were compared with and the wording shown during the beta.
 - The privacy policy describes this. Counting anything more means changing that text first.
 
 ## Product addresses and trials

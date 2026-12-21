@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PRODUCTS } from "@/products";
 import { activePrograms } from "@/programs";
+import { BETA_BILLING, priceSummary } from "@/programs/pricing";
 import { formatUsd, formatUsdCents } from "@/core/money";
 import { form990Labor, PRICING, TYPICAL_990 } from "@/products/form-990";
 import { LABOR_PLEDGE, pledgeFor } from "@/core/pledge";
@@ -73,6 +74,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
               {actor ? "Open it from your organization page, or " : ""}
               <Link href={`/${p.slug}`}>{actor ? "see its public page" : "Open a desk, no account needed"}</Link>
             </p>
+            <p className="mt-3 text-sm font-bold">{priceSummary(p.pricing)}</p>
+            {p.status === "beta" && <p className="mt-1 text-sm">{BETA_BILLING}</p>}
             <p className="mt-1 text-xs text-muted">Signed by: {p.signedBy}</p>
           </Card>
         ))}
