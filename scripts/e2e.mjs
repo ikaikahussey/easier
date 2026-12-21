@@ -674,6 +674,8 @@ async function trials(alice, rita) {
   // No trial yet: the desk and save addresses lead back to the product page.
   for (const p of ["/part-120/desk", "/part-120/save"]) assert.match((await v.get(p)).url, /\/part-120$/);
   const front = await v.get("/part-120");
+  // With "no-referrer" a browser posts "Origin: null" and Next.js refuses the form; this client sends no Origin at all.
+  assert.equal(front.headers.get("referrer-policy"), "same-origin");
   assert.match(text(await v.submit(front, openForm, { company: "Trial Air LLC", operation: "part135", timeZone: "Mars/Olympus" })), /Time zone is not valid/);
   assert.match(text(await v.submit(front, openForm, { company: " ", operation: "part135", timeZone: "Pacific/Honolulu" })), /Company is required/);
   let desk = await v.submit(front, openForm, { company: "Trial Air LLC", operation: "part135", timeZone: "Pacific/Honolulu" });
