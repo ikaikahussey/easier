@@ -33,7 +33,7 @@ import { createOrganization } from "@/core/services/organizations";
 import { WorkflowError, type Action } from "@/core/workflow";
 import { CryptoError } from "@/core/crypto";
 import { getProduct } from "@/products";
-import { endSession, requireActor, requireAdmin, requireStaff, startSession } from "@/ui/session";
+import { currentActor, endSession, requireActor, requireAdmin, requireStaff, startSession } from "@/ui/session";
 import { HOUR, limit } from "@/ui/throttle";
 
 const str = (fd: FormData, k: string) => {
@@ -130,7 +130,7 @@ export async function joinWaitlistAction(fd: FormData) {
 
 /** Tokens are consumed by POST so link scanners that prefetch emails cannot burn them. */
 export async function verifyLoginAction(fd: FormData) {
-  const actor = await consumeLogin(str(fd, "token"));
+  const actor = await consumeLogin(str(fd, "token"), { signedInAs: (await currentActor())?.id });
   if (!actor) redirect("/login?error=" + encodeURIComponent("That link is invalid or expired. Request a new one."));
   await startSession(actor.id, { viaLink: true });
   // An emailed link is how a password is first set or reset, so send the user there when they have none.
