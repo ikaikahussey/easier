@@ -1,5 +1,6 @@
 import { and, eq, gt, lt } from "drizzle-orm";
 import { openUnowned, randomToken, sealUnowned, sha256 } from "../crypto";
+import type { CompanyDetails } from "../company";
 import { withSystem } from "../db/client";
 import { trialDesks } from "../db/schema";
 import { NotFoundError, ValidationError, type Actor } from "./context";
@@ -24,6 +25,7 @@ export interface TrialVisitor {
 export interface TrialHeader {
   /** The company the desk is for. Absent on desks opened before the field existed, until it is entered. */
   company?: string;
+  companyDetails?: CompanyDetails;
 }
 
 export const COMPANY_MAX = 200;
@@ -80,12 +82,6 @@ export async function updateTrial<D, T>(visitor: TrialVisitor, program: string, 
     await tx.update(trialDesks).set({ dataEnc: seal(program, row.id, data) }).where(eq(trialDesks.id, row.id));
     return result;
   });
-}
-
-/** Names the company a trial is for, or corrects the name. */
-export async function setTrialCompany(visitor: TrialVisitor, program: string, company: string | undefined): Promise<void> {
-  const name = companyName(company);
-  await updateTrial<TrialHeader, void>(visitor, program, async (desk) => void (desk.company = name));
 }
 
 export async function discardTrial(visitor: TrialVisitor): Promise<void> {

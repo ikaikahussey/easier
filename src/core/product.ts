@@ -6,6 +6,7 @@ import type { AiRun, AiRunner } from "./ai/llm";
 import type { Deadline } from "./deadlines";
 import type { Account } from "./ledger/trial-balance";
 import type { LineCatalog, Mapping } from "./ledger/catalog";
+import type { CompanyDetails } from "./company";
 import { pledgeFor, type LaborTask, type PledgeTerms } from "./pledge";
 
 /** The client profile shared across every product the organization buys. */
@@ -17,6 +18,8 @@ export interface OrgProfile {
   website?: string;
   /** e.g. "501(c)(3)" */
   subsection?: string;
+  /** Operator details for the aviation desks. Public data, editable by the client. */
+  aviation?: CompanyDetails;
 }
 
 /** Prior-year figures, typically prefilled from public filings. */

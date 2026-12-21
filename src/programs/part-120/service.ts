@@ -4,6 +4,9 @@ import type { OrgVault } from "@/core/crypto";
 import { isIsoDate } from "@/core/dates";
 import { withTenant, type Tx } from "@/core/db/client";
 import { companyName, createTrial, discardTrial, isTrial, readTrial, updateTrial, type TrialHeader, type TrialVisitor } from "@/core/services/trials";
+import type { CompanyDetails } from "@/core/company";
+import { carryCompany, lookUpCompany } from "@/core/services/company";
+import type { OrgProfile } from "@/core/product";
 import { memberships, organizations, p120Log, p120Programs, p120Records, users } from "@/core/db/schema";
 import { ForbiddenError, NotFoundError, principal, ValidationError, vaultFor, type Actor } from "@/core/services/context";
 import {
@@ -213,6 +216,7 @@ export interface Desk {
   orgName: string;
   /** The company entered on a trial desk. */
   company?: string;
+  companyDetails?: CompanyDetails;
   program?: Program;
   state?: State;
   derName?: string;
@@ -222,13 +226,13 @@ export interface Desk {
 /** The program and its state, or just the organization name when it has not enrolled. NotFound for non-members. */
 export async function getDesk(actor: DeskUser, orgId: string): Promise<Desk> {
   if (isTrial(actor)) {
-    const { state, company } = await readTrial<TrialDesk>(actor, SLUG);
-    return { orgName: company ?? "Trial desk", company, program: state.program, state, isDer: true };
+    const { state, company, companyDetails } = await readTrial<TrialDesk>(actor, SLUG);
+    return { orgName: company ?? "Trial desk", company, companyDetails, program: state.program, state, isDer: true };
   }
   assertClient(actor);
   return withTenant(principal(actor), async (tx) => {
     const [org] = await tx
-      .select({ name: organizations.name })
+      .select({ name: organizations.name, profile: organizations.profile })
       .from(organizations)
       .innerJoin(memberships, eq(memberships.orgId, organizations.id))
       .where(and(eq(organizations.id, orgId), eq(memberships.userId, actor.id)));
@@ -238,7 +242,7 @@ export async function getDesk(actor: DeskUser, orgId: string): Promise<Desk> {
     const program = programOf(row);
     const state = termsCurrent(program) ? await loadState(tx, await vaultFor(tx, orgId), program) : undefined;
     const [der] = await tx.select({ name: users.name }).from(users).where(eq(users.id, program.derUserId));
-    return { orgName: org.name, program, state, derName: program.derUserId === actor.id ? actor.email : (der?.name ?? undefined), isDer: program.derUserId === actor.id };
+    return { orgName: org.name, companyDetails: (org.profile as OrgProfile).aviation, program, state, derName: program.derUserId === actor.id ? actor.email : (der?.name ?? undefined), isDer: program.derUserId === actor.id };
   });
 }
 
@@ -290,8 +294,9 @@ async function startProgram(
 
 /** Open a desk with no account. Nothing here is a compliance record until it is saved to an enrolled program. */
 export async function openTrial(input: { company?: string; operation?: string; timeZone?: string }): Promise<TrialVisitor> {
+  const company = companyName(input.company);
   const program: Program = { ...settings(input), orgId: "trial", registrationKind: "a449", registrationRef: "", derUserId: "trial", misNotified: false };
-  return createTrial(SLUG, { company: companyName(input.company), state: { program, people: [], tests: [], draws: [], incidents: [], contractors: [], filings: [] }, log: [] } satisfies TrialDesk);
+  return createTrial(SLUG, { company, companyDetails: await lookUpCompany(company), state: { program, people: [], tests: [], draws: [], incidents: [], contractors: [], filings: [] }, log: [] } satisfies TrialDesk);
 }
 
 /** Refuses bad enrollment answers before the caller creates an organization for them. */
@@ -308,11 +313,12 @@ export function checkEnrollment(input: EnrollmentInput): void {
  */
 export async function saveTrial(actor: Actor, orgId: string, visitor: TrialVisitor, input: EnrollmentInput): Promise<void> {
   const terms = acceptance(input);
-  const { state } = await readTrial<TrialDesk>(visitor, SLUG);
+  const { state, ...header } = await readTrial<TrialDesk>(visitor, SLUG);
   const kept: State = { ...state, draws: [], tests: state.tests.filter((t) => !t.drawId) };
   const carried = (Object.entries(buckets(kept)) as [RecordKind, { id: string }[]][]).flatMap(([kind, rows]) => rows.map((row) => ({ kind, row })));
   const { operation, timeZone, misNotified } = state.program;
   await startProgram(actor, orgId, { operation, timeZone, misNotified, ...registration(input), ...terms }, carried);
+  await carryCompany(actor, orgId, header);
   await discardTrial(visitor);
 }
 

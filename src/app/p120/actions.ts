@@ -4,7 +4,9 @@ import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { CryptoError } from "@/core/crypto";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/core/services/context";
-import { isTrial, setTrialCompany } from "@/core/services/trials";
+import { companyFields } from "@/core/company";
+import { editCompany, pickCompany, refreshCompany, setTrialCompany } from "@/core/services/company";
+import { isTrial } from "@/core/services/trials";
 import {
   acceptTerms,
   addContractor,
@@ -21,6 +23,7 @@ import {
   recordNotAdministered,
   recordPersonStep,
   recordResult,
+  getDesk,
   openTrial,
   runDraw,
   saveTrial,
@@ -150,6 +153,15 @@ export async function p120Action(fd: FormData) {
       case "company":
         if (!isTrial(user)) throw new ValidationError(["The company is your organization's name"]);
         await setTrialCompany(user, "part-120", s("company"));
+        break;
+      case "company_lookup":
+        await refreshCompany(user, orgId, "part-120", (await getDesk(user, orgId)).orgName);
+        break;
+      case "company_pick":
+        await pickCompany(user, orgId, "part-120", s("certificate"));
+        break;
+      case "company_details":
+        await editCompany(user, orgId, "part-120", Object.fromEntries(companyFields.map((f) => [f, s(f)])));
         break;
       default:
         throw new ValidationError(["Unknown action"]);
