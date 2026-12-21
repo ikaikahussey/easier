@@ -142,6 +142,7 @@ Each product's public address is its slug, linked from the home page in both acc
 **Trial desks** run the same service functions and rules as an organization's desk. `run` in each program's `service.ts` takes either a signed-in actor (tenant transaction, organization key) or a trial visitor (`src/core/services/trials.ts`). An account is needed only at `/part-120/save` or `/part-135/save`, which creates or picks the organization, enrolls it, and moves the records across.
 
 - One row per trial in `trial_desks`, sealed under the master key, found by the hash of a token in an httpOnly cookie. System access only. It stops opening after 14 days; expired rows are deleted when the next trial opens. At most 256 KB each, and 20 opened per network address per hour.
+- Opening a desk asks for the company. It heads the desk, can be changed there, and is filled in as the organization on the save page (or selects the organization that already has that name).
 - A trial cannot enroll, export, or record the annual report filing.
 - Part 120 practice draws, and the tests they selected, are not saved. A trial can be reopened at will, so carrying a draw over would let someone repeat it until they liked the names.
 - By invitation, a visitor without access can use a trial but not save it; the save page says so and links to the access request.

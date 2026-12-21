@@ -3,7 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import type { OrgVault } from "@/core/crypto";
 import { isIsoDate } from "@/core/dates";
 import { withTenant, type Tx } from "@/core/db/client";
-import { createTrial, discardTrial, isTrial, readTrial, updateTrial, type TrialVisitor } from "@/core/services/trials";
+import { companyName, createTrial, discardTrial, isTrial, readTrial, updateTrial, type TrialHeader, type TrialVisitor } from "@/core/services/trials";
 import { memberships, organizations, p135Log, p135Programs, p135Records } from "@/core/db/schema";
 import { NotFoundError, principal, ValidationError, vaultFor, type Actor } from "@/core/services/context";
 import { todayIn } from "@/programs/part-120/rules";
@@ -19,7 +19,7 @@ const context = (kind: string, id: string) => `p135:${kind}:${id}`;
 export type DeskUser = Actor | TrialVisitor;
 
 const SLUG = "part-135";
-interface TrialDesk {
+interface TrialDesk extends TrialHeader {
   state: State;
   log: LogEntry[];
 }
@@ -126,12 +126,17 @@ const pilotIn = (c: Ctx, id: string): WithId<Pilot> => c.state.pilots.find((p) =
 
 export interface Desk {
   orgName: string;
+  /** The company entered on a trial desk. */
+  company?: string;
   state?: State;
 }
 
 /** The desk state, or just the organization name when tracking has not started. NotFound for non-members. */
 export async function getDesk(actor: DeskUser, orgId: string): Promise<Desk> {
-  if (isTrial(actor)) return { orgName: "Trial desk", state: (await readTrial<TrialDesk>(actor, SLUG)).state };
+  if (isTrial(actor)) {
+    const { state, company } = await readTrial<TrialDesk>(actor, SLUG);
+    return { orgName: company ?? "Trial desk", company, state };
+  }
   return withTenant(principal(actor), async (tx) => {
     const [org] = await tx
       .select({ name: organizations.name })
@@ -148,9 +153,9 @@ export async function getDesk(actor: DeskUser, orgId: string): Promise<Desk> {
 const timeZoneOf = (v: string | undefined) => TIME_ZONES.find((z) => z === v) ?? fail("Time zone is not valid");
 
 /** Open a desk with no account. */
-export async function openTrial(input: { timeZone?: string }): Promise<TrialVisitor> {
+export async function openTrial(input: { company?: string; timeZone?: string }): Promise<TrialVisitor> {
   const program: Program = { orgId: "trial", timeZone: timeZoneOf(input.timeZone) };
-  return createTrial(SLUG, { state: { program, pilots: [], items: [] }, log: [] } satisfies TrialDesk);
+  return createTrial(SLUG, { company: companyName(input.company), state: { program, pilots: [], items: [] }, log: [] } satisfies TrialDesk);
 }
 
 /** Start a desk for an organization with everything entered in a trial, then remove the trial. */

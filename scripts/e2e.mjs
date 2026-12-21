@@ -669,11 +669,17 @@ async function trials(alice, rita) {
   // No trial yet: the desk and save addresses lead back to the product page.
   for (const p of ["/part-120/desk", "/part-120/save"]) assert.match((await v.get(p)).url, /\/part-120$/);
   const front = await v.get("/part-120");
-  assert.match(text(await v.submit(front, openForm, { operation: "part135", timeZone: "Mars/Olympus" })), /Time zone is not valid/);
-  let desk = await v.submit(front, openForm, { operation: "part135", timeZone: "Pacific/Honolulu" });
+  assert.match(text(await v.submit(front, openForm, { company: "Trial Air LLC", operation: "part135", timeZone: "Mars/Olympus" })), /Time zone is not valid/);
+  assert.match(text(await v.submit(front, openForm, { company: " ", operation: "part135", timeZone: "Pacific/Honolulu" })), /Company is required/);
+  let desk = await v.submit(front, openForm, { company: "Trial Air LLC", operation: "part135", timeZone: "Pacific/Honolulu" });
   assert.match(desk.url, /\/part-120\/desk\?view=roster$/);
   assert.match(text(desk), /Trial desk, no account/);
   assert.match(desk.headers.get("cache-control"), /no-store/);
+  assert.match(text(desk), /Trial Air LLC · /);
+  desk = await v.submit(desk, op("company"), { company: "Trial Airways LLC" });
+  assert.match(text(desk), /Trial Airways LLC · /);
+  desk = await v.submit(desk, op("company"), { company: "Trial Air LLC" });
+  assert.match(desk.url, /view=roster$/);
 
   // The real gate, on real rules, before any login.
   desk = await v.submit(desk, op("add_person"), { name: "Trial Tanaka", title: "Mechanic", functions: "maintenance" });
@@ -707,7 +713,9 @@ async function trials(alice, rita) {
   v.jar.set("ec_session", alice.jar.get("ec_session"));
   assert.match(text(await v.get("/app")), /Your trial Part 120 Compliance Desk is not saved yet/);
   let form = await v.get("/part-120/save");
-  const answers = { organization: "new", newOrganization: "Trial Air LLC", registrationKind: "a449", registrationRef: "A449 / TRL", signerName: "Alice Akana", signerTitle: "Director of Operations" };
+  // The company entered on the desk is already filled in, as a new organization.
+  assert.equal(form.doc.querySelector("input[name=newOrganization]").getAttribute("value"), "Trial Air LLC");
+  const answers = { organization: "new", registrationKind: "a449", registrationRef: "A449 / TRL", signerName: "Alice Akana", signerTitle: "Director of Operations" };
   assert.match(text(await v.submit(form, saveForm, { ...answers, accept: false })), /Accept the terms/);
   assert.doesNotMatch(text(await v.get("/app")), /Trial Air LLC/, "an organization was created by a refused save");
   const saved = await v.submit(form, saveForm, { ...answers, accept: true });
@@ -722,12 +730,14 @@ async function trials(alice, rita) {
   assert.match((await v.get("/part-120/desk")).url, /\/part-120$/);
 
   // Part 135, saved to the organization just created.
-  let currency = await v.submit(await v.get("/part-135"), openForm, { timeZone: "Pacific/Honolulu" });
+  let currency = await v.submit(await v.get("/part-135"), openForm, { company: "Trial Air LLC", timeZone: "Pacific/Honolulu" });
   assert.match(currency.url, /\/part-135\/desk$/);
   currency = await v.submit(currency, op("add_pilot"), { name: "Trial Pilot", seat: "PIC" });
   currency = await v.submit(currency, (f) => op("entry")(f) && f.querySelector("input[name=item]")?.getAttribute("value") === "293b", { date: "2020-01-15" });
   assert.match(text(currency), /Due 2021-01-31\s*Overdue/);
   form = await v.get("/part-135/save");
+  // The company now matches an organization, so that one is preselected.
+  assert.equal(form.doc.querySelector("select[name=organization] option[selected]").getAttribute("value"), saved.url.split("/").pop());
   const kept = await v.submit(form, saveForm, { organization: saved.url.split("/").pop(), newOrganization: "" });
   assert.match(kept.url, /\/p135\/[0-9a-f-]{36}$/);
   assert.match(text(kept), /Trial Air LLC.*Trial Pilot.*Due 2021-01-31/);
@@ -735,7 +745,7 @@ async function trials(alice, rita) {
   // Staff may look around a trial, which holds no employer's records, but cannot save one.
   const staff = new Browser();
   staff.jar.set("ec_session", rita.jar.get("ec_session"));
-  await staff.submit(await staff.get("/part-120"), openForm, { operation: "part135", timeZone: "Pacific/Honolulu" });
+  await staff.submit(await staff.get("/part-120"), openForm, { company: "Trial Air LLC", operation: "part135", timeZone: "Pacific/Honolulu" });
   assert.match(text(await staff.get("/part-120/save")), /Staff accounts cannot own a client organization/);
 }
 

@@ -981,7 +981,7 @@ export async function Part120Desk({ user, actor, orgId, base, query }: { user: D
   return (
     <Shell actor={actor}>
       <Notice error={error} />
-      {trial && <TrialBanner program="part-120" />}
+      {trial && <TrialBanner program="part-120" company={desk.company} view={view} action={p120Action} />}
       <PageTitle kicker={`${desk.orgName} · ${OPERATIONS[s.program.operation]}${trial ? "" : ` · representative: ${desk.derName ?? "on file"}`}`}>Part 120 Compliance Desk</PageTitle>
       <nav aria-label="Part 120 sections" className="no-print mb-6 flex flex-wrap gap-x-5 gap-y-2 border-b-2 border-line pb-3">
         {VIEWS.map(([v, label]) => (
