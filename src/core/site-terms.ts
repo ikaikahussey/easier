@@ -96,7 +96,7 @@ export const siteDocuments = (): Record<SiteDocumentId, SiteDocument> => ({
   },
   privacy: {
     id: "privacy",
-    version: "2026-11-27-draft-1",
+    version: "2026-12-21-draft-2",
     title: "Privacy policy",
     href: "/privacy",
     sections: [
@@ -105,9 +105,10 @@ export const siteDocuments = (): Record<SiteDocumentId, SiteDocument> => ({
         paragraphs: [
           "Account information: your name, email address, and a one-way hash of your password. We never store the password itself.",
           "Organization and engagement information: what you enter and upload to have work done, such as trial balances, answers to intake questions, and the names and compensation of officers and directors. For a compliance desk, the personnel and testing records you choose to enter.",
-          "Records of use: an audit trail of actions on each engagement, including each time our staff view it; sign-in attempts by email address; and a one-way hash of the network address behind sign-up, sign-in, and waitlist requests, kept for one day to limit abuse.",
+          "Records of use: an audit trail of actions on each engagement, including each time our staff view it; sign-in attempts by email address; and a one-way hash of the network address behind sign-up, sign-in, waitlist, trial, and preview requests, kept for one day to limit abuse.",
           "If you join a waitlist, your email address and the category you select.",
-          "We set one cookie, which keeps you signed in. We do not use advertising or analytics trackers.",
+          "If you try a compliance desk without an account, what you enter in it. If you preview a trial balance without an account, we read the file to show you the result and do not store it.",
+          "We set a cookie that keeps you signed in and, if you open a trial desk, a cookie that lets your browser return to it. We do not use advertising or analytics trackers.",
         ],
       },
       {
@@ -122,20 +123,21 @@ export const siteDocuments = (): Record<SiteDocumentId, SiteDocument> => ({
         paragraphs: [
           "Members of your organization. The licensed professional assigned to an engagement, for that engagement only; every staff view is written to an audit trail you can read. Our staff have no access to compliance desk records.",
           "Service providers that process information for us: a cloud host and database provider that store the encrypted records; an artificial intelligence provider, which receives the data of the engagement being drafted and nothing from any other engagement; and an email provider, which receives your email address and the message we send.",
+          "A trial desk opens only in the browser that created it.",
           "We disclose information when the law requires it.",
         ],
       },
       {
         heading: "How we protect it",
         paragraphs: [
-          "Each organization's records are encrypted with a key unique to that organization, and the database refuses queries for an organization the signed-in user does not belong to. Pages that show client data are not cached.",
+          "Each organization's records are encrypted with a key unique to that organization, and the database refuses queries for an organization the signed-in user does not belong to. Pages that show client data are not cached. A trial desk belongs to no organization yet, so it is encrypted with our own key until you save it.",
           "No system is perfectly secure. If we learn of a breach affecting your information we will notify you as the law requires.",
         ],
       },
       {
         heading: "How long we keep it",
         paragraphs: [
-          "Engagement records are kept for at least three years after the engagement ends, as your engagement letter states. Compliance desk records are kept while you use the desk. Account information is kept while your account is open. Waitlist entries are kept until we have contacted you or you ask us to remove them.",
+          "Engagement records are kept for at least three years after the engagement ends, as your engagement letter states. Compliance desk records are kept while you use the desk. A trial desk stops opening 14 days after it is created, or when you save it to your organization, and is then deleted. Account information is kept while your account is open. Waitlist entries are kept until we have contacted you or you ask us to remove them.",
         ],
       },
       {

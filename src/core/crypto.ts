@@ -75,6 +75,11 @@ export class OrgVault {
   }
 }
 
+/** Seals data that belongs to no organization yet. `context` identifies the record. */
+export const sealUnowned = (value: unknown, context: string, master = masterKey()) => encrypt(master, Buffer.from(JSON.stringify(value)), `unowned:${context}`);
+
+export const openUnowned = <T>(sealed: string, context: string, master = masterKey()): T => JSON.parse(decrypt(master, sealed, `unowned:${context}`).toString("utf8")) as T;
+
 export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** HMAC-signed tokens for session cookies. */

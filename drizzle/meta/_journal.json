@@ -78,6 +78,13 @@
       "when": 1797491496161,
       "tag": "0010_part135",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797880000000,
+      "tag": "0011_trial_desks",
+      "breakpoints": true
     }
   ]
 }

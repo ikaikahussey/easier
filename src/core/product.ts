@@ -105,6 +105,7 @@ export interface RuleContext<I, D> {
 }
 
 export interface ProductDefinition<I = any, D = any> {
+  /** Also the public address: /form-990. */
   slug: string;
   /** Brand line, e.g. "Easier Tax". */
   line: string;

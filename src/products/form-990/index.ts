@@ -5,7 +5,7 @@ import { defineProduct, quote, type BuildInput, type QuoteLine, type EditableTex
 import { amountTable, fields, table } from "@/core/render";
 import type { Rule } from "@/core/rules";
 import { EZ_LABELS, isNettedLine, NONPROFIT_CATALOG } from "@/domains/nonprofit/lines";
-import { lineAmount, lineRows, loadNonprofitLedger, TRIAL_BALANCE, type NonprofitLedger } from "@/domains/nonprofit/ledger";
+import { grossReceipts as receiptsOf, lineAmount, lineRows, loadNonprofitLedger, TRIAL_BALANCE, type NonprofitLedger } from "@/domains/nonprofit/ledger";
 import { nonprofitLedgerRules } from "@/domains/nonprofit/rules";
 import { draftProgramDescriptions, draftScheduleO } from "./ai-tasks";
 import { columnTotals, functionalExpenses, type FunctionalRow } from "./allocation";
@@ -444,9 +444,7 @@ export const form990 = defineProduct<Form990Intake, Form990Data>({
     const editable = loaded.editable;
     const eventSplit = (loaded.ledger.lines["VIII.8a"] ?? 0) - (ledger.lines["VIII.8a"] ?? 0);
     const t = ledger.totals;
-    const grossReceipts = NONPROFIT_CATALOG.lines
-      .filter((l) => l.type === "revenue")
-      .reduce((s, l) => s + Math.max(0, lineAmount(ledger, l.code)), 0);
+    const grossReceipts = receiptsOf(ledger);
     const prior = input.prior.map((p) => p.totalRevenue).filter((v): v is Cents => v !== undefined);
     const taxYear = taxYearFor(input.period);
     const taxYearNum = Number(taxYear.begin.slice(0, 4));

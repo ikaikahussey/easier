@@ -110,6 +110,10 @@ export async function loadNonprofitLedger(
 
 export const lineAmount = (ledger: NonprofitLedger, code: string): Cents => ledger.lines[code] ?? 0;
 
+/** Gross receipts: every revenue line, before the expenses netted against it. */
+export const grossReceipts = (ledger: NonprofitLedger): Cents =>
+  NONPROFIT_CATALOG.lines.filter((l) => l.type === "revenue").reduce((s, l) => s + Math.max(0, lineAmount(ledger, l.code)), 0);
+
 /** Rows for a "line → amount" table, skipping zero lines. */
 export function lineRows(ledger: NonprofitLedger, type: Account["type"], filter: (code: string) => boolean = () => true) {
   return NONPROFIT_CATALOG.lines

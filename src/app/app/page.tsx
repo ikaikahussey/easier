@@ -10,6 +10,7 @@ import { PRODUCTS } from "@/products";
 import { activePrograms } from "@/programs";
 import { Button, buttonClass, Card, Notice, Shell, StatusBadge, inputClass } from "@/ui/components";
 import { requireActor } from "@/ui/session";
+import { liveTrial } from "@/ui/trial";
 
 export default async function Dashboard({
   searchParams,
@@ -30,9 +31,22 @@ export default async function Dashboard({
         : undefined;
   const [orgs, engagements] = await Promise.all([listOrganizations(actor), listEngagements(actor)]);
 
+  const trials = [];
+  for (const p of activePrograms()) if (await liveTrial(p.slug)) trials.push(p);
+
   return (
     <Shell actor={actor}>
       <Notice error={error} success={success} />
+      {trials.map((p) => (
+        <div key={p.slug} role="status" className="mb-6 flex flex-wrap items-center justify-between gap-3 border-l-8 border-warn bg-accent-soft px-4 py-3 text-sm">
+          <span>
+            <b>Your trial {p.name} is not saved yet.</b> {actor.emailVerified === false ? "Confirm your email, then save it to your organization." : "Save it to your organization to keep it."}
+          </span>
+          <Link href={`/${p.slug}/save`} className={buttonClass("quiet")}>
+            Save it
+          </Link>
+        </div>
+      ))}
       <h1 className="mb-6 text-3xl font-semibold">Your organizations</h1>
 
       {orgs.map((org) => (
