@@ -2,10 +2,12 @@ import Link from "next/link";
 import { recordInvoiceAction, verifyCredentialAction } from "@/app/actions";
 import { formatUsdCents } from "@/core/money";
 import { formatDuration } from "@/core/review-time";
+import { funnelReport } from "@/core/services/funnel";
 import { pilotMetrics } from "@/core/services/operations";
 import { listReviewers } from "@/core/services/reviewers";
 import { STATUSES, type Status } from "@/core/workflow";
 import { Button, Card, Notice, PageTitle, Shell, StatusBadge, inputClass } from "@/ui/components";
+import { FUNNEL_PERIODS, FunnelCard } from "@/ui/funnel-card";
 import { requireAdmin } from "@/ui/session";
 import { siteIsOpen } from "@/core/services/auth";
 import { readiness } from "@/launch";
@@ -14,10 +16,11 @@ import { readiness } from "@/launch";
 const GATE_HOURS = 6;
 const SIGNED = ["approved", "delivered", "filed", "accepted", "rejected"];
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ error?: string; days?: string }> }) {
   const actor = await requireAdmin();
-  const { error } = await searchParams;
-  const [m, reviewers] = await Promise.all([pilotMetrics(actor), listReviewers(actor)]);
+  const { error, days: asked } = await searchParams;
+  const days = FUNNEL_PERIODS.find((d) => String(d) === asked) ?? 30;
+  const [m, reviewers, funnel] = await Promise.all([pilotMetrics(actor), listReviewers(actor), funnelReport(actor, days)]);
   const who = new Map(reviewers.map((r) => [r.id, r.name ?? r.email]));
   const full990 = m.signed.find((s) => s.tier === "Form 990");
   const pledgeAccrued = m.rows.filter((r) => SIGNED.includes(r.status)).reduce((t, r) => t + r.pledgeCents, 0);
@@ -62,6 +65,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           </tbody>
         </table>
       </Card>
+
+      <FunnelCard report={funnel} days={days} />
 
       <Card title="Pilot gate">
         <dl className="grid gap-4 text-sm sm:grid-cols-4">

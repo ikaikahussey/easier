@@ -502,16 +502,17 @@ async function main() {
   assert.equal((await bob.get(`/engagements/${engagementId}/package/return.csv`)).status, 404);
 
   // Admin records the invoice and sees the pilot gate.
+  const invoiced = new Date().toISOString().slice(0, 10);
   admin = await ada.get("/admin");
   assert.match(text(admin), /Full 990, mean reviewer hours/);
   assert.match(text(admin), /1 \/ 0/, "accepted count missing");
   admin = await ada.submit(admin, (f) => f.querySelector("input[name=engagementId]")?.getAttribute("value") === engagementId, {
     amount: "1950",
-    issuedOn: "2026-10-01",
-    paidOn: "2026-10-02",
+    issuedOn: invoiced,
+    paidOn: invoiced,
     reference: "INV-001",
   });
-  assert.match(text(admin), /\$1,950\.00 issued 2026-10-01, paid 2026-10-02/);
+  assert.match(text(admin), new RegExp(`\\$1,950\\.00 issued ${invoiced}, paid ${invoiced}`));
 
   // The approved return downloads as line-numbered data.
   const exported = await rita.get(`/engagements/${engagementId}/package/return.json`);
@@ -654,6 +655,7 @@ async function main() {
 
   await trials(alice, rita);
   await previews();
+  await funnel(rita);
   await openToThePublic();
   console.log("E2E passed");
 }
@@ -765,6 +767,30 @@ async function previews() {
   const books = text(await v.submit(await v.get("/books"), upload, {}, file));
   assert.match(books, /Statement of Activities/);
   assert.doesNotMatch(books, /Which return you file/);
+}
+
+/** /admin follows visitors through to the paid invoice. The steps above produced the later counts. */
+async function funnel(rita) {
+  const post = (b, body, headers = {}) => b.request("/count", { method: "POST", body, headers });
+  const visitor = new Browser();
+  visitor.address = "198.51.100.20";
+  for (let i = 0; i < 2; i++) assert.equal((await post(visitor, "form-990 visit")).status, 204);
+  for (const bad of ["payroll visit", "form-990 paid", "form-990 visit x", ""]) assert.equal((await post(visitor, bad)).status, 400, bad);
+  assert.equal((await post(visitor, "books visit", { "sec-fetch-site": "cross-site" })).status, 400);
+  assert.equal((await post(rita, "books visit")).status, 204); // accepted, not counted: staff
+
+  const { b: ada } = await signIn("ada@easier.company");
+  const page = await ada.get("/admin?days=7");
+  const counts = (title) => {
+    const table = page.doc.querySelectorAll("table").find((t) => t.querySelector("th")?.text === title);
+    assert.ok(table, `no funnel for ${title}`);
+    return table.querySelectorAll("tbody tr").map((r) => Number(r.querySelectorAll("td")[1].text));
+  };
+  assert.deepEqual(counts("Form 990 preparation"), [1, 1, 1, 1, 1, 1, 1]);
+  assert.equal(counts("Monthly close (Augmented Accountants)")[0], 0, "a staff visit was counted");
+  const [, tried, , saved] = counts("Part 120 Compliance Desk");
+  assert.ok(tried >= 1 && saved >= 1, "trial desk or saved desk not counted");
+  assert.match(text(page), /no price and no invoice yet/);
 }
 
 /** Second phase: the same database with SITE_ACCESS=open and no preparer of record named. */

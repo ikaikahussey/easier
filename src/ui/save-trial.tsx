@@ -6,6 +6,7 @@ import { listOrganizations } from "@/core/services/organizations";
 import { COMPANY_MAX, TRIAL_DAYS } from "@/core/services/trials";
 import type { ProgramDefinition } from "@/programs";
 import { Button, buttonClass, Card, inputClass, Notice, PageTitle, Shell } from "./components";
+import { CountView } from "./count-view";
 import { TRIAL_ORG } from "./trial";
 
 /** Shown above every trial desk: what is and is not kept, the way to keep it, and the company it is for. */
@@ -55,6 +56,7 @@ export async function SaveTrial({
 }) {
   const page = (body: ReactNode) => (
     <Shell actor={actor}>
+      <CountView line={program.slug} step="save" />
       <Notice error={error} />
       <PageTitle kicker={program.name}>Save your desk</PageTitle>
       {body}

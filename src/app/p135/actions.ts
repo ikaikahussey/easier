@@ -6,6 +6,7 @@ import { CryptoError } from "@/core/crypto";
 import { isTrial, setTrialCompany } from "@/core/services/trials";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/core/services/context";
 import { addItem, addPilot, archiveItem, enroll, openTrial, part135Enabled, recordEntry, saveTrial, setPilotArchived, setSeat } from "@/programs/part-135/service";
+import { countStep } from "@/ui/funnel";
 import { requireActor } from "@/ui/session";
 import { HOUR, limit } from "@/ui/throttle";
 import { currentTrial, forgetTrial, liveTrial, organizationFromForm, rememberTrial, TRIAL_ORG } from "@/ui/trial";
@@ -88,6 +89,7 @@ export async function openPart135TrialAction(fd: FormData) {
   try {
     await limit("trial", 20, HOUR);
     await rememberTrial("part-135", await openTrial({ company: String(fd.get("company") ?? ""), timeZone: String(fd.get("timeZone") ?? "") }));
+    await countStep("part-135", "try");
   } catch (err) {
     redirect(`/part-135?open_error=${encodeURIComponent(message(err))}`);
   }

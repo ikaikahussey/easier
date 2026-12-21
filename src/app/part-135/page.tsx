@@ -4,6 +4,7 @@ import { openPart135TrialAction } from "@/app/p135/actions";
 import { part135Enabled } from "@/programs/part-135/service";
 import { AccessRequest } from "@/ui/access-request";
 import { Card, PageTitle, Shell } from "@/ui/components";
+import { CountView } from "@/ui/count-view";
 import { OpenDesk } from "@/ui/open-desk";
 import { TimeZoneField } from "@/ui/part120-desk";
 import { currentActor } from "@/ui/session";
@@ -35,6 +36,7 @@ export default async function Part135Page({ searchParams }: { searchParams: Prom
   const { requested, error, open_error } = await searchParams;
   return (
     <Shell actor={await currentActor()}>
+      <CountView line="part-135" step="visit" />
       <PageTitle kicker="For operators under 14 CFR part 135 · beta">Part 135 Currency Desk</PageTitle>
       <p className="mb-6 max-w-[68ch] text-[17px]">See which checks, training, and medicals are overdue or coming due for each pilot.</p>
       <OpenDesk program="part-135" error={open_error} action={openPart135TrialAction}>

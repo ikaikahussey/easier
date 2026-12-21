@@ -128,6 +128,21 @@ Like Part 120 it is a program, not a product: no engagement, quote, draft, or re
 
 **Not built:** terms of use specific to the desk, base-month inference, PRD reporting, training-record documents, reminders by email or text, import from a spreadsheet, and API access for scheduling systems.
 
+## Funnel: visit to purchase
+
+`/admin` shows, for the last 7, 30, or 90 days, how many people reached each step of each product, from the first visit to a paid invoice (`src/core/services/funnel.ts`).
+
+| Steps | Where the number comes from |
+|---|---|
+| Page visit, save step reached | `CountView` posts the step's name to `/count` from the browser, so crawlers and prefetches are not counted |
+| Trial desk opened, trial balance previewed | Counted in the server action that does it |
+| Account, organization, desk saved, order started, submitted, signed, invoiced, paid | The records themselves, so past activity is included |
+
+- The first two rows are daily totals in `funnel_counts`: a day, a product, a step, and a number. A visitor counts once per network address per day, using the same one-day address hash as the throttles. No cookie, no third party, and nothing the visitor enters.
+- Staff and preview deployments are not counted. Client accounts made for testing are.
+- Compliance desks end at "saved": they have no price and no invoice, so there is no purchase to count.
+- The privacy policy describes this. Counting anything more means changing that text first.
+
 ## Product addresses and trials
 
 Each product's public address is its slug, linked from the home page in both access modes.
@@ -207,6 +222,7 @@ npm run check      # typecheck → unit/integration tests → production build �
 - `tests/part120.test.ts`: Part 120 rules: clearance gate, draw planning, event clocks, reports, retention, annual report, self-audit.
 - `tests/part120-services.test.ts`: Part 120 lifecycle against real Postgres (PGlite) with RLS, including denial to other tenants and to staff.
 - `tests/part135.test.ts`, `tests/part135-services.test.ts`: Part 135 due dates, grace months, the board and the export; the desk's lifecycle against real Postgres (PGlite) with RLS, including denial to other tenants and to staff.
+- `tests/funnel.test.ts`: visitor counts, what they store, and the funnel from visit to paid invoice.
 - `tests/trials.test.ts`: trial storage and limits, saving a trial to an organization, and the trial balance previews.
 - `tests/launch.test.ts`: launch checks, line availability, and the site terms hash.
 - `scripts/e2e.mjs`: drives the production build through plain HTML forms (no JavaScript) for sign-in, intake, upload, engagement terms, AI draft, reviewer claim, reclassify, credential verification, approve, e-filing record, keying sheet, and invoice, plus cross-tenant 404s. A second phase restarts the server with `SITE_ACCESS=open` and no preparer: the public page, sign-up through email confirmation and terms, closed lines, the readiness panel, and the sign-up throttle.
@@ -214,6 +230,8 @@ npm run check      # typecheck → unit/integration tests → production build �
 ## Deploying (Vercel + Neon)
 
 Set the variables in `.env.example`. `DATABASE_URL`, `DATA_ENCRYPTION_KEY` (`openssl rand -base64 32`), `SESSION_SECRET`, and `RESEND_API_KEY` are required in production. The `vercel-build` script runs the launch preflight and migrations before `next build`. The migration role must be able to `CREATE ROLE` (Neon's default owner can).
+
+Previews share the production database, and every build runs the migrations. Name a branch `migration/...` when it adds one: `vercel.json` skips its preview, so the migration first runs when the branch is merged.
 
 ## Not yet built
 

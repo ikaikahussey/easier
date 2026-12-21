@@ -7,6 +7,7 @@ import { LABOR_PLEDGE, pledgeFor } from "@/core/pledge";
 import { BOOKS_MONTHLY_PRICE } from "@/products/books";
 import { joinWaitlistAction } from "@/app/actions";
 import { Button, buttonClass, Card, inputClass, Notice, Shell } from "@/ui/components";
+import { CountView } from "@/ui/count-view";
 import { currentActor } from "@/ui/session";
 import { siteIsOpen } from "@/core/services/auth";
 import { productStatus } from "@/launch";
@@ -47,6 +48,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
 
   return (
     <Shell actor={actor} hero={hero}>
+      <CountView line="home" step="visit" />
       <div className="grid gap-x-6 md:grid-cols-2">
         {PRODUCTS.map((p) => {
           const status = productStatus(p);
@@ -192,6 +194,7 @@ function Teaser({ joined, error }: { joined?: string; error?: string }) {
   );
   return (
     <Shell hero={hero}>
+      <CountView line="home" step="visit" />
       <section aria-labelledby="now" className="mb-10">
         <h2 id="now" className="text-2xl uppercase">Try it now</h2>
         <p className="mt-1 max-w-[62ch] text-sm text-muted">No account needed to start.</p>

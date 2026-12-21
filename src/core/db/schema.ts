@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
+  date,
   foreignKey,
   index,
   integer,
@@ -100,6 +101,18 @@ export const trialDesks = pgTable("trial_desks", {
   createdAt: createdAt(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
+
+/** Visitors per day at each step before an account (src/core/services/funnel.ts). Totals only. System access only. */
+export const funnelCounts = pgTable(
+  "funnel_counts",
+  {
+    day: date("day").notNull(),
+    line: text("line").notNull(),
+    step: text("step").notNull(),
+    visitors: integer("visitors").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.line, t.step] })],
+);
 
 /** Launch waitlist. System access only: the restricted app role has no grant on this table. */
 export const waitlist = pgTable("waitlist", {
