@@ -35,6 +35,7 @@ import { CryptoError } from "@/core/crypto";
 import { getProduct } from "@/products";
 import { previewTrialBalance, type TrialBalancePreview } from "@/products/preview";
 import { activePrograms } from "@/programs";
+import { FUEL_TANKS, readAnswers, selfCheck, type Answers, type SelfCheckResult } from "@/programs/fuel-tanks/self-check";
 import { countStep } from "@/ui/funnel";
 import { currentActor, endSession, requireActor, requireAdmin, requireStaff, startSession } from "@/ui/session";
 import { HOUR, limit } from "@/ui/throttle";
@@ -142,6 +143,32 @@ export async function requestProgramAccessAction(fd: FormData) {
     redirect(`/${program.slug}?error=${encodeURIComponent(message(err))}#access`);
   }
   redirect(`/${program.slug}?requested=1#access`);
+}
+
+/** Public request from the fuel tank demand test. Stored on the waitlist and listed at /admin. */
+export async function requestFuelTankHelpAction(fd: FormData) {
+  try {
+    await limit("waitlist", 10, HOUR);
+    await joinWaitlist(str(fd, "email"), "fuel_tanks");
+    await countStep(FUEL_TANKS.slug, "ask");
+  } catch (err) {
+    redirect(`/${FUEL_TANKS.slug}?error=${encodeURIComponent(message(err))}#contact`);
+  }
+  redirect(`/${FUEL_TANKS.slug}?requested=1#contact`);
+}
+
+export interface TankCheckState {
+  error?: string;
+  answers?: Answers;
+  result?: SelfCheckResult;
+}
+
+/** Scores the fuel tank self-check. The answers go back to the page and nowhere else. */
+export async function checkFuelTanksAction(_prev: TankCheckState, fd: FormData): Promise<TankCheckState> {
+  const { answers, missing } = readAnswers((name) => fd.get(name));
+  if (missing) return { answers, error: `Answer every question to see your result. ${missing} left.` };
+  await countStep(FUEL_TANKS.slug, "try");
+  return { answers, result: selfCheck(answers) };
 }
 
 export interface PreviewState {

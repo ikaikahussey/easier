@@ -32,6 +32,7 @@ src/domains/nonprofit  990-keyed line catalog shared by Books and Form 990
 src/programs/        ongoing compliance programs (not engagements)
   part-120/          FAA drug and alcohol testing program desk: types, rules, service
   part-135/          pilot checks, training and medical due dates: rules, service
+  fuel-tanks/        self-check behind the /fuel-tanks demand test; no desk, not in the registry
 src/products/        form-990, books, and the registry (index.ts)
   form-990/parts/      core-form parts: heading, IV (checklist), V, VI, VII, XI–XII
   form-990/schedules/  one module per IRS schedule (A, B, C, D, E, F, G, I, J, L, M, N, R): intake, computation, rules, worksheet
@@ -154,6 +155,8 @@ Each product's public address is its slug, linked from the home page in both acc
 | `/part-135` | Opens a working desk at `/part-135/desk` |
 | `/form-990` | Upload a trial balance: which form applies, the figures by line, the checks |
 | `/books` | Upload a trial balance: the statements and the checks |
+
+**Demand test.** `/fuel-tanks` offers owners of underground fuel tanks a ten-question self-check (`src/programs/fuel-tanks/self-check.ts`) and a request form. The service it describes does not exist, and the page says so. Answers are scored on the server and not stored. Requests join the waitlist as `fuel_tanks` and are listed at `/admin` with the page's visit, self-check, and request counts. The page is not linked from the home page. The questions were checked against published text of 40 CFR part 280 in December 2026; no tank compliance practitioner has reviewed them.
 
 **Trial desks** run the same service functions and rules as an organization's desk. `run` in each program's `service.ts` takes either a signed-in actor (tenant transaction, organization key) or a trial visitor (`src/core/services/trials.ts`). An account is needed only at `/part-120/save` or `/part-135/save`, which creates or picks the organization, enrolls it, and moves the records across.
 

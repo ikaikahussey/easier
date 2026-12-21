@@ -1,11 +1,11 @@
-import { and, count, eq, gt, isNull, lt } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, lt } from "drizzle-orm";
 import { hashPassword, randomToken, sha256, sign, verify, verifyPassword } from "../crypto";
 import { withSystem } from "../db/client";
 import { loginAttempts, loginTokens, throttleEvents, users, waitlist } from "../db/schema";
 import { siteAccessOpen } from "../launch";
 import { siteTerms } from "../site-terms";
 import type { Role } from "../workflow";
-import { ValidationError, type Actor } from "./context";
+import { ForbiddenError, ValidationError, type Actor } from "./context";
 
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 const MAX_TOKENS_PER_HOUR = 5;
@@ -75,8 +75,16 @@ export type WaitlistKind = (typeof waitlist.$inferInsert)["kind"];
 export async function joinWaitlist(rawEmail: string, kind: WaitlistKind = "other"): Promise<void> {
   const email = normalizeEmail(rawEmail);
   if (!EMAIL.test(email)) throw new ValidationError(["Enter a valid email address"]);
-  const k = kind === "nonprofit" || kind === "small_business" || kind === "aviation" ? kind : "other";
+  const k = kind === "nonprofit" || kind === "small_business" || kind === "aviation" || kind === "fuel_tanks" ? kind : "other";
   await withSystem((tx) => tx.insert(waitlist).values({ email, kind: k }).onConflictDoNothing());
+}
+
+/** Who asked through one public form, newest first. */
+export async function waitlistRequests(actor: Actor, kind: NonNullable<WaitlistKind>): Promise<{ email: string; createdAt: Date }[]> {
+  if (actor.role !== "admin") throw new ForbiddenError("Only admins see the waitlist");
+  return withSystem((tx) =>
+    tx.select({ email: waitlist.email, createdAt: waitlist.createdAt }).from(waitlist).where(eq(waitlist.kind, kind)).orderBy(desc(waitlist.createdAt)),
+  );
 }
 
 const normalizeEmail = (e: string) => e.trim().toLowerCase();

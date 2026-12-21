@@ -117,7 +117,7 @@ export const funnelCounts = pgTable(
 /** Launch waitlist. System access only: the restricted app role has no grant on this table. */
 export const waitlist = pgTable("waitlist", {
   email: text("email").primaryKey(),
-  kind: text("kind", { enum: ["nonprofit", "small_business", "aviation", "other"] }).notNull().default("other"),
+  kind: text("kind", { enum: ["nonprofit", "small_business", "aviation", "fuel_tanks", "other"] }).notNull().default("other"),
   createdAt: createdAt(),
 });
 
