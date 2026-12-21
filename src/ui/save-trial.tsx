@@ -5,6 +5,7 @@ import { isStaff, type Actor } from "@/core/services/context";
 import { listOrganizations } from "@/core/services/organizations";
 import { COMPANY_MAX, TRIAL_DAYS } from "@/core/services/trials";
 import type { ProgramDefinition } from "@/programs";
+import { BETA_BILLING, priceSummary } from "@/programs/pricing";
 import { Button, buttonClass, Card, inputClass, Notice, PageTitle, Shell } from "./components";
 import { CountView } from "./count-view";
 import { TRIAL_ORG } from "./trial";
@@ -60,6 +61,9 @@ export async function SaveTrial({
       <Notice error={error} />
       <PageTitle kicker={program.name}>Save your desk</PageTitle>
       {body}
+      <p className="mb-3 max-w-[72ch] text-sm">
+        {priceSummary(program.pricing)} <Link href={`/${program.slug}`}>All prices</Link>. {program.status === "beta" && BETA_BILLING}
+      </p>
       <p className="text-sm">
         <Link href={`/${program.slug}/desk`}>Back to the trial desk</Link>
       </p>

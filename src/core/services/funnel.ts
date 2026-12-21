@@ -54,7 +54,7 @@ export interface LineFunnel {
   slug: string;
   name: string;
   steps: FunnelStep[];
-  /** Money collected in the period; undefined for a program, which has no price and no way to pay. */
+  /** Money collected in the period; undefined for a program, which is priced but not billed yet. */
   paidCents?: number;
 }
 

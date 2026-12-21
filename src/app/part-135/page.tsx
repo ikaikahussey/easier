@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { openPart135TrialAction } from "@/app/p135/actions";
 import { part135Enabled } from "@/programs/part-135/service";
+import { getProgram } from "@/programs";
 import { AccessRequest } from "@/ui/access-request";
 import { Card, PageTitle, Shell } from "@/ui/components";
 import { CountView } from "@/ui/count-view";
 import { OpenDesk } from "@/ui/open-desk";
+import { PriceCard } from "@/ui/price-card";
 import { TimeZoneField } from "@/ui/part120-desk";
 import { currentActor } from "@/ui/session";
 
@@ -42,6 +44,7 @@ export default async function Part135Page({ searchParams }: { searchParams: Prom
       <OpenDesk program="part-135" error={open_error} action={openPart135TrialAction}>
         <TimeZoneField text="Time zone for dates *" />
       </OpenDesk>
+      <PriceCard program={getProgram("part-135")} />
       <Card title="What it does">
         <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
           {DOES.map(([t, d]) => (

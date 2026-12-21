@@ -1,5 +1,6 @@
 import { part120Enabled } from "./part-120/service";
 import { part135Enabled } from "./part-135/service";
+import type { ProgramPricing } from "./pricing";
 
 /**
  * Programs are ongoing compliance desks an organization runs itself. Unlike products
@@ -16,6 +17,7 @@ export interface ProgramDefinition {
   /** Who is responsible for the work, shown where products show the reviewer credential. */
   signedBy: string;
   status: "live" | "beta";
+  pricing: ProgramPricing;
   href: (orgId: string) => string;
   enabled: () => boolean;
 }
@@ -28,6 +30,13 @@ export const PROGRAMS: ProgramDefinition[] = [
     tagline: "Run an FAA drug and alcohol testing program: clearance before duty, random draws, event clocks, records, and a self-audit.",
     signedBy: "your own designated employer representative",
     status: "beta",
+    pricing: {
+      counted: "covered employees",
+      tiers: [
+        { upTo: 10, monthlyCents: 99_00 },
+        { upTo: 50, monthlyCents: 249_00 },
+      ],
+    },
     href: (orgId) => `/p120/${orgId}`,
     enabled: part120Enabled,
   },
@@ -38,6 +47,13 @@ export const PROGRAMS: ProgramDefinition[] = [
     tagline: "Track each pilot's checks, recurrent training and medical: what is overdue, in its grace month, or due next.",
     signedBy: "your own director of operations or chief pilot",
     status: "beta",
+    pricing: {
+      counted: "pilots",
+      tiers: [
+        { upTo: 10, monthlyCents: 49_00 },
+        { upTo: 25, monthlyCents: 99_00 },
+      ],
+    },
     href: (orgId) => `/p135/${orgId}`,
     enabled: part135Enabled,
   },

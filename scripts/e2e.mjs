@@ -601,7 +601,10 @@ async function main() {
     const operators = await anon.get("/part-120");
     assert.equal(operators.status, 200);
     assert.match(text(operators), /Act as your designated employer representative\. That role stays with you\./);
-    assert.doesNotMatch(text(operators), /per (month|year|certificate)|pricing/i); // no prices published
+    assert.match(text(operators), /Up to 10 covered employees\s*\$99 a month\s*\$1,188/);
+    assert.match(text(operators), /11 to 50 covered employees\s*\$249 a month\s*\$2,988/);
+    assert.match(text(operators), /No charge during the beta\./);
+    assert.match(text(await anon.get("/part-135")), /Up to 10 pilots\s*\$49 a month\s*\$588\s*11 to 25 pilots\s*\$99 a month\s*\$1,188/);
     const asked = await anon.submit(operators, (f) => !!f.querySelector("input[name=email]"), { email: "ops@ridgeback.example" });
     assert.match(text(asked), /Request received/);
     const badAsk = await anon.submit(operators, (f) => !!f.querySelector("input[name=email]"), { email: "nope" });
@@ -710,6 +713,7 @@ async function trials(alice, rita) {
   const save = await v.get("/part-120/save");
   assert.match(text(save), /Create an account to save it/);
   assert.match(text(save), /by invitation/);
+  assert.match(text(save), /From \$99 a month for up to 10 covered employees\..*No charge during the beta\./);
 
   // Signing in is the first time an account is needed; the trial is waiting.
   v.jar.set("ec_session", alice.jar.get("ec_session"));
@@ -790,7 +794,7 @@ async function funnel(rita) {
   assert.equal(counts("Monthly close (Augmented Accountants)")[0], 0, "a staff visit was counted");
   const [, tried, , saved] = counts("Part 120 Compliance Desk");
   assert.ok(tried >= 1 && saved >= 1, "trial desk or saved desk not counted");
-  assert.match(text(page), /no price and no invoice yet/);
+  assert.match(text(page), /this desk is not billed yet/);
 }
 
 /** Second phase: the same database with SITE_ACCESS=open and no preparer of record named. */
@@ -810,6 +814,7 @@ async function openToThePublic() {
   assert.match(text(home), /Form 990-EZ \$[\d,]+/);
   assert.match(text(home), /Easier Tax.*Opening soon\. We take engagements once the licensed professional who signs the work is named\./);
   assert.match(text(home), /Easier Compliance \(beta\).*Part 120 Compliance Desk/);
+  assert.match(text(home), /From \$99 a month for up to 10 covered employees\..*From \$49 a month for up to 10 pilots\./);
   assert.ok(home.doc.querySelector('a.btn[href="/signup"]'), "no create-account button on the public page");
   assert.ok(home.doc.querySelector('a[href="/part-120"]'), "Part 120 page not linked");
   for (const el of home.doc.querySelectorAll(".btn")) assert.ok(el.getAttribute("href") || el.tagName === "BUTTON", "inert .btn");

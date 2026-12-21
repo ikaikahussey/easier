@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { openPart120TrialAction } from "@/app/p120/actions";
 import { part120Enabled } from "@/programs/part-120/service";
+import { getProgram } from "@/programs";
 import { AccessRequest } from "@/ui/access-request";
 import { Card, PageTitle, Shell } from "@/ui/components";
 import { CountView } from "@/ui/count-view";
 import { OpenDesk } from "@/ui/open-desk";
+import { PriceCard } from "@/ui/price-card";
 import { OperationField, TimeZoneField } from "@/ui/part120-desk";
 import { currentActor } from "@/ui/session";
 
@@ -35,7 +37,7 @@ const DOES_NOT = [
   "Give our staff access to your records. Each record is encrypted with your organization's key.",
 ];
 
-/** Public page for operators. Opens a trial desk with no account. No prices and no guarantee: the desk is in beta. */
+/** Public page for operators. Opens a trial desk with no account. No guarantee: the desk is in beta. */
 export default async function Part120Page({ searchParams }: { searchParams: Promise<{ requested?: string; error?: string; open_error?: string }> }) {
   if (!part120Enabled()) notFound();
   const actor = await currentActor();
@@ -52,6 +54,7 @@ export default async function Part120Page({ searchParams }: { searchParams: Prom
         <OperationField />
         <TimeZoneField />
       </OpenDesk>
+      <PriceCard program={getProgram("part-120")} />
       <Card title="What it does">
         <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
           {DOES.map(([t, d]) => (
