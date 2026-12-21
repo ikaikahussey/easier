@@ -96,7 +96,7 @@ export const siteDocuments = (): Record<SiteDocumentId, SiteDocument> => ({
   },
   privacy: {
     id: "privacy",
-    version: "2026-12-21-draft-2",
+    version: "2026-12-21-draft-3",
     title: "Privacy policy",
     href: "/privacy",
     sections: [
@@ -105,16 +105,17 @@ export const siteDocuments = (): Record<SiteDocumentId, SiteDocument> => ({
         paragraphs: [
           "Account information: your name, email address, and a one-way hash of your password. We never store the password itself.",
           "Organization and engagement information: what you enter and upload to have work done, such as trial balances, answers to intake questions, and the names and compensation of officers and directors. For a compliance desk, the personnel and testing records you choose to enter.",
-          "Records of use: an audit trail of actions on each engagement, including each time our staff view it; sign-in attempts by email address; and a one-way hash of the network address behind sign-up, sign-in, waitlist, trial, and preview requests, kept for one day to limit abuse.",
+          "Records of use: an audit trail of actions on each engagement, including each time our staff view it; sign-in attempts by email address; and a one-way hash of the network address behind sign-up, sign-in, waitlist, trial, and preview requests and visits to our public pages, kept for one day to limit abuse and to count each visitor once.",
           "If you join a waitlist, your email address and the category you select.",
           "If you try a compliance desk without an account, what you enter in it. If you preview a trial balance without an account, we read the file to show you the result and do not store it.",
-          "We set a cookie that keeps you signed in and, if you open a trial desk, a cookie that lets your browser return to it. We do not use advertising or analytics trackers.",
+          "We set a cookie that keeps you signed in and, if you open a trial desk, a cookie that lets your browser return to it. We do not use advertising or third-party analytics trackers.",
+          "We count how many visitors each day open our home page or a product's page, try the product, and reach the step where it is saved. These are daily totals. They hold nothing about you and nothing you enter, and we set no cookie to make them.",
         ],
       },
       {
         heading: "How we use it",
         paragraphs: [
-          "To perform the work you ask for, to operate and secure the service, to send you sign-in links and messages about your work, and to keep the records a preparer is required to keep. We do not sell personal information and do not use your information to advertise to you.",
+          "To perform the work you ask for, to operate and secure the service, to learn how many people use each product and where they stop, to send you sign-in links and messages about your work, and to keep the records a preparer is required to keep. We do not sell personal information and do not use your information to advertise to you.",
           "Tax return information is used and disclosed only as the Internal Revenue Code section 7216 consent you sign for that engagement allows.",
         ],
       },

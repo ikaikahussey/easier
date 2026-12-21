@@ -27,6 +27,7 @@ import {
   setCoverage,
   setMisNotified,
 } from "@/programs/part-120/service";
+import { countStep } from "@/ui/funnel";
 import { requireActor } from "@/ui/session";
 import { currentTrial, forgetTrial, liveTrial, organizationFromForm, rememberTrial, TRIAL_ORG } from "@/ui/trial";
 import { HOUR, limit } from "@/ui/throttle";
@@ -167,6 +168,7 @@ export async function openPart120TrialAction(fd: FormData) {
   try {
     await limit("trial", 20, HOUR);
     await rememberTrial("part-120", await openTrial({ company: String(fd.get("company") ?? ""), operation: String(fd.get("operation") ?? ""), timeZone: String(fd.get("timeZone") ?? "") }));
+    await countStep("part-120", "try");
   } catch (err) {
     redirect(`/part-120?open_error=${encodeURIComponent(message(err))}`);
   }

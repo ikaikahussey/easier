@@ -2,6 +2,7 @@ import { siteIsOpen } from "@/core/services/auth";
 import { productStatus } from "@/launch";
 import { getProduct } from "@/products";
 import { Card, PageTitle, Shell } from "./components";
+import { CountView } from "./count-view";
 import { PreviewForm } from "./preview-form";
 import { currentActor } from "./session";
 
@@ -17,6 +18,7 @@ export async function ProductPage({ slug, does }: { slug: string; does: string[]
       : { text: "We are not taking this work yet. Leave your email and we will write when it opens.", label: "Tell me when it opens", href: "/#waitlist" };
   return (
     <Shell actor={actor}>
+      <CountView line={slug} step="visit" />
       <PageTitle kicker={product.line}>{product.name}</PageTitle>
       <p className="mb-6 max-w-[68ch] text-[17px]">{product.tagline}</p>
       <PreviewForm product={slug} showPrice={siteIsOpen()} next={next} />

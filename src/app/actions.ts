@@ -35,6 +35,7 @@ import { CryptoError } from "@/core/crypto";
 import { getProduct } from "@/products";
 import { previewTrialBalance, type TrialBalancePreview } from "@/products/preview";
 import { activePrograms } from "@/programs";
+import { countStep } from "@/ui/funnel";
 import { currentActor, endSession, requireActor, requireAdmin, requireStaff, startSession } from "@/ui/session";
 import { HOUR, limit } from "@/ui/throttle";
 
@@ -155,7 +156,10 @@ export async function previewTrialBalanceAction(_prev: PreviewState, fd: FormDat
     const file = fd.get("file");
     if (!(file instanceof File) || file.size === 0) throw new ValidationError(["Choose a CSV file to read"]);
     if (file.size > MAX_UPLOAD_BYTES) throw new ValidationError(["File exceeds 5 MB"]);
-    return { preview: await previewTrialBalance(str(fd, "product"), await file.text()) };
+    const product = str(fd, "product");
+    const preview = await previewTrialBalance(product, await file.text());
+    await countStep(product, "try");
+    return { preview };
   } catch (err) {
     return { error: message(err) };
   }

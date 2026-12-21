@@ -4,6 +4,7 @@ import { openPart120TrialAction } from "@/app/p120/actions";
 import { part120Enabled } from "@/programs/part-120/service";
 import { AccessRequest } from "@/ui/access-request";
 import { Card, PageTitle, Shell } from "@/ui/components";
+import { CountView } from "@/ui/count-view";
 import { OpenDesk } from "@/ui/open-desk";
 import { OperationField, TimeZoneField } from "@/ui/part120-desk";
 import { currentActor } from "@/ui/session";
@@ -41,6 +42,7 @@ export default async function Part120Page({ searchParams }: { searchParams: Prom
   const { requested, error, open_error } = await searchParams;
   return (
     <Shell actor={actor}>
+      <CountView line="part-120" step="visit" />
       <PageTitle kicker="For Part 135 operators, air tour operators, and Part 145 repair stations · beta">Part 120 Compliance Desk</PageTitle>
       <p className="mb-6 max-w-[68ch] text-[17px]">
         Know where your FAA drug and alcohol testing program stands before an inspector asks. The desk works alongside your consortium or third-party administrator and keeps the
