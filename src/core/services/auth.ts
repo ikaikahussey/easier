@@ -285,7 +285,7 @@ export async function getActor(userId: string): Promise<Actor | undefined> {
   });
 }
 
-function sessionSecret(): string {
+export function sessionSecret(): string {
   const s = process.env.SESSION_SECRET;
   if (s && s.length >= 32) return s;
   if (process.env.NODE_ENV === "production") throw new Error("SESSION_SECRET (32+ characters) is required in production");

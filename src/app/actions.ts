@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { siteUrl } from "@/ui/site-url";
 import { parseForm } from "@/core/fields";
 import {
   acceptSiteTerms,
@@ -79,14 +80,7 @@ export async function requestLoginAction(fd: FormData) {
   });
 }
 
-function linkUrl(token: string): string {
-  const host =
-    process.env.VERCEL_ENV === "production"
-      ? process.env.VERCEL_PROJECT_PRODUCTION_URL
-      : process.env.VERCEL_BRANCH_URL || process.env.VERCEL_URL;
-  const base = process.env.APP_URL || (host ? `https://${host}` : "http://localhost:3000");
-  return `${base}/auth/verify?token=${encodeURIComponent(token)}`;
-}
+const linkUrl = (token: string) => `${siteUrl()}/auth/verify?token=${encodeURIComponent(token)}`;
 
 const home = (role: string) => (role === "client" ? "/app" : "/review");
 

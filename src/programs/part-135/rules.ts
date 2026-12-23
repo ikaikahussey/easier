@@ -1,10 +1,12 @@
 /**
  * Part 135 Currency Desk rules: pure functions with their citations. No model call decides anything.
  *
- * Intervals were entered in December 2026 from the regulation text as remembered, not from a
- * fresh read. An operator's approved training program and operations specifications govern;
- * confirm each interval against them before relying on a date.
+ * Intervals and the grace month were checked against the eCFR text of each cited section in
+ * December 2026, but not by a Part 135 practitioner. An operator's approved training program and
+ * operations specifications govern; confirm each interval against them before relying on a date.
  */
+
+import type { Check, Credit, Question, Test } from "./testing";
 
 export type IsoDate = string; // YYYY-MM-DD
 export type WithId<T> = T & { id: string };
@@ -22,6 +24,8 @@ export interface ItemDef {
   grace: boolean;
   /** Required of pilots in command only. */
   picOnly?: boolean;
+  /** Required only of pilots authorized for IFR. */
+  ifrOnly?: boolean;
   custom?: boolean;
 }
 
@@ -39,10 +43,10 @@ export interface ItemDef {
 export const DEFAULT_ITEMS: ItemDef[] = [
   { key: "293a", name: "Knowledge test", cite: "§135.293(a)", months: 12, grace: true },
   { key: "293b", name: "Competency check", cite: "§135.293(b)", months: 12, grace: true },
-  { key: "297", name: "Instrument proficiency check", cite: "§135.297", months: 6, grace: true, picOnly: true },
+  { key: "297", name: "Instrument proficiency check", cite: "§135.297", months: 6, grace: true, picOnly: true, ifrOnly: true },
   { key: "299", name: "Line check", cite: "§135.299", months: 12, grace: true, picOnly: true },
   { key: "recurrent", name: "Recurrent training", cite: "§135.351", months: 12, grace: true },
-  { key: "medical", name: "Medical certificate", cite: "Part 67", months: 0, grace: false },
+  { key: "medical", name: "Medical certificate", cite: "§61.23", months: 0, grace: false },
 ];
 
 export const LIMITS = { pilots: 500, customItems: 20, maxMonths: 120, soonDays: 30, upcomingDays: 90 };
@@ -54,12 +58,30 @@ export interface Entry {
   due?: IsoDate;
   /** Not applicable to this pilot. */
   na?: boolean;
+  /** The day a check was not passed. The pilot may not serve until it is passed (135.301(b)). */
+  failedOn?: IsoDate;
+}
+
+export type Aircraft = "airplane" | "rotorcraft" | "powered-lift";
+export const AIRCRAFT: Record<Aircraft, string> = { airplane: "Airplane", rotorcraft: "Helicopter or other rotorcraft", "powered-lift": "Powered-lift" };
+
+/** The pilot's private link to their own page. The address is signed; `id` changes when a new link replaces an old one. */
+export interface PilotLink {
+  id: string;
+  /** The member who made it. The link works only while that person belongs to the operator. */
+  by: string;
+  expiresOn: IsoDate;
 }
 
 export interface Pilot {
   name: string;
   seat: Seat;
   entries: Record<string, Entry>;
+  /** What the pilot flies. It decides which test subjects apply. Absent until confirmed. */
+  aircraft?: Aircraft;
+  /** Authorized for IFR operations. Absent until confirmed, and then treated as yes. */
+  ifr?: boolean;
+  link?: PilotLink;
   archivedOn?: IsoDate;
 }
 
@@ -78,10 +100,17 @@ export interface State {
   program: Program;
   pilots: WithId<Pilot>[];
   items: WithId<CustomItem>[];
+  tests: WithId<Test>[];
+  checks: WithId<Check>[];
+  /** The operator's own knowledge test questions. */
+  questions: WithId<Question>[];
+  /** Training, tests and checks a pilot has asked the operator to credit. */
+  credits: WithId<Credit>[];
 }
 
-export type Status = "overdue" | "grace" | "soon" | "upcoming" | "current" | "none" | "na";
+export type Status = "failed" | "overdue" | "grace" | "soon" | "upcoming" | "current" | "none" | "na";
 export const STATUS_LABEL: Record<Status, string> = {
+  failed: "Not passed",
   overdue: "Overdue",
   grace: "Grace month",
   soon: "Due in 30 days",
@@ -91,7 +120,7 @@ export const STATUS_LABEL: Record<Status, string> = {
   na: "N/A",
 };
 /** Most urgent first. */
-const RANK: Record<Status, number> = { overdue: 0, grace: 1, soon: 2, upcoming: 3, none: 4, current: 5, na: 6 };
+export const RANK: Record<Status, number> = { failed: 0, overdue: 1, grace: 2, soon: 3, upcoming: 4, none: 5, current: 6, na: 7 };
 
 export interface Standing {
   status: Status;
@@ -115,6 +144,7 @@ const endOfMonth = (year: number, month: number) => new Date(Date.UTC(year, mont
 export function standing(def: ItemDef, entry: Entry | undefined, today: IsoDate): Standing {
   if (entry?.na) return { status: "na" };
   if (!entry) return { status: "none" };
+  if (entry.failedOn) return { status: "failed" };
   let due: Date | undefined;
   let grace: Date | undefined;
   if (def.months > 0) {
@@ -136,14 +166,44 @@ export function standing(def: ItemDef, entry: Entry | undefined, today: IsoDate)
   return { status, due: iso(due), graceEnds: grace ? iso(grace) : undefined, days };
 }
 
+/** Months from January of year 0, for comparing calendar months. */
+const monthIndex = (d: Date) => d.getUTCFullYear() * 12 + d.getUTCMonth();
+
+/**
+ * The due date to keep when an item is completed on `date`, or undefined when the ordinary count
+ * from the completion month is right. A completion in the month before or after the month it was
+ * due counts as made in the due month (135.301(a), 135.323(b)), so the cycle does not move.
+ */
+export function keptDue(def: ItemDef, previous: Entry | undefined, date: IsoDate): IsoDate | undefined {
+  const done = parse(date);
+  const was = parse(previous?.date);
+  if (!def.grace || !done || !previous || (was && done <= was)) return undefined;
+  const due = parse(standing(def, { ...previous, failedOn: undefined }, date).due);
+  if (!due || Math.abs(monthIndex(done) - monthIndex(due)) !== 1) return undefined;
+  return iso(endOfMonth(due.getUTCFullYear(), due.getUTCMonth() + def.months));
+}
+
+/** The first day an item can be completed without moving its due month: the start of the month before it is due. */
+export function opensOn(def: ItemDef, st: Standing): IsoDate | undefined {
+  const due = parse(st.due);
+  return def.grace && due ? iso(new Date(Date.UTC(due.getUTCFullYear(), due.getUTCMonth() - 1, 1))) : undefined;
+}
+
+/** The last day of the calendar month `months` after `date`. */
+export function monthsAfter(date: IsoDate, months: number): IsoDate {
+  const d = parse(date);
+  if (!d) throw new Error(`Not a date: ${date}`);
+  return iso(endOfMonth(d.getUTCFullYear(), d.getUTCMonth() + months));
+}
+
 /** Built-in items followed by the operator's own, without archived ones. */
 export const itemDefs = (s: State): ItemDef[] => [
   ...DEFAULT_ITEMS,
   ...s.items.filter((i) => !i.archivedOn).map((i): ItemDef => ({ key: i.id, name: i.name, months: i.months, grace: false, custom: true })),
 ];
 
-/** Items shown for a pilot: pilot-in-command items are hidden for a second in command unless one was recorded. */
-export const itemsFor = (p: Pilot, defs: ItemDef[]): ItemDef[] => defs.filter((d) => !d.picOnly || p.seat === "PIC" || !!p.entries[d.key]);
+/** Items shown for a pilot. Items for pilots in command, or for IFR, are hidden from others unless one was recorded. */
+export const itemsFor = (p: Pilot, defs: ItemDef[]): ItemDef[] => defs.filter((d) => ((!d.picOnly || p.seat === "PIC") && (!d.ifrOnly || p.ifr !== false)) || !!p.entries[d.key]);
 
 export const activePilots = (s: State): WithId<Pilot>[] => s.pilots.filter((p) => !p.archivedOn).sort((a, b) => a.name.localeCompare(b.name));
 
@@ -173,7 +233,8 @@ export function board(s: State, today: IsoDate): Board {
     for (const def of itemsFor(pilot, defs)) {
       const st = standing(def, pilot.entries[def.key], today);
       rows.push({ pilot, def, standing: st });
-      if (st.status in counts) counts[st.status as keyof Board["counts"]]++;
+      if (st.status === "failed") counts.overdue++;
+      else if (st.status in counts) counts[st.status as keyof Board["counts"]]++;
       if (RANK[st.status] < RANK[worst[pilot.id]!]) worst[pilot.id] = st.status;
     }
   }

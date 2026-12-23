@@ -42,6 +42,10 @@ const STATE: State = {
     { id: "c1", name: '=HYPERLINK("x")', months: 24 },
     { id: "c2", name: "Retired item", months: 12, archivedOn: "2026-12-01" },
   ],
+  tests: [],
+  checks: [],
+  questions: [],
+  credits: [],
 };
 
 describe("board", () => {

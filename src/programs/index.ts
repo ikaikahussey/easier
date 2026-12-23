@@ -44,7 +44,7 @@ export const PROGRAMS: ProgramDefinition[] = [
     slug: "part-135",
     line: "Easier Compliance",
     name: "Part 135 Currency Desk",
-    tagline: "Track each pilot's checks, recurrent training and medical: what is overdue, in its grace month, or due next.",
+    tagline: "Give the written knowledge test, record flight checks, and walk each pilot through what is due next.",
     signedBy: "your own director of operations or chief pilot",
     status: "beta",
     pricing: {
