@@ -178,7 +178,7 @@ async function main() {
   const anon = new Browser();
   const home = await anon.get("/");
   assert.equal(home.status, 200);
-  assert.match(text(home), /Nonprofit and small business chores,\s*made easier\./);
+  assert.match(text(home), /Business chores\s*made easier\./);
   assert.match(text(home), /Join the waitlist/);
   for (const area of ["Taxes", "Books", "Audit readiness", "Securities", "Documents", "Fundraising research"])
     assert.match(text(home), new RegExp(area));
@@ -553,7 +553,7 @@ async function main() {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Honolulu" }).format(new Date());
     const deskLink = (await alice.get("/app")).doc.querySelectorAll("a").find((a) => /^\/p120\//.test(a.getAttribute("href") ?? ""));
     assert.ok(deskLink, "Part 120 link missing from the organization page");
-    assert.match(text(await alice.get("/")), /Easier Compliance \(beta\).*Part 120 Compliance Desk.*Signed by: your own designated employer representative/);
+    assert.match(text(await alice.get("/")), /Part 120 Compliance Desk.*Beta\. Signed by: your own designated employer representative/);
     const deskUrl = deskLink.getAttribute("href");
     let desk = await alice.get(deskUrl);
     assert.match(text(desk), /Start the program/);
@@ -875,7 +875,7 @@ async function funnel(rita) {
     return table.querySelectorAll("tbody tr").map((r) => Number(r.querySelectorAll("td")[1].text));
   };
   assert.deepEqual(counts("Form 990 preparation"), [1, 1, 1, 1, 1, 1, 1]);
-  assert.equal(counts("Monthly close (Augmented Accountants)")[0], 0, "a staff visit was counted");
+  assert.equal(counts("Monthly close")[0], 0, "a staff visit was counted");
   const [, tried, , saved] = counts("Part 120 Compliance Desk");
   assert.ok(tried >= 1 && saved >= 1, "trial desk or saved desk not counted");
   assert.match(text(page), /this desk is not billed yet/);
@@ -898,8 +898,8 @@ async function openToThePublic() {
   assert.equal(home.status, 200);
   assert.doesNotMatch(text(home), /Coming soon/);
   assert.match(text(home), /Form 990-EZ \$[\d,]+/);
-  assert.match(text(home), /Easier Tax.*Opening soon\. We take engagements once the licensed professional who signs the work is named\./);
-  assert.match(text(home), /Easier Compliance \(beta\).*Part 120 Compliance Desk/);
+  assert.match(text(home), /Form 990 preparation.*Opening soon\. We take engagements once the licensed professional who signs the work is named\./);
+  assert.match(text(home), /Part 120 Compliance Desk.*Beta\. Signed by:/);
   assert.match(text(home), /From \$99 a month for up to 10 covered employees\..*From \$49 a month for up to 10 pilots\./);
   assert.ok(home.doc.querySelector('a.btn[href="/signup"]'), "no create-account button on the public page");
   assert.ok(home.doc.querySelector('a[href="/part-120"]'), "Part 120 page not linked");

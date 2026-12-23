@@ -9,7 +9,7 @@ import { lineAmount, lineRows, loadNonprofitLedger, TRIAL_BALANCE, type Nonprofi
 import { nonprofitLedgerRules } from "@/domains/nonprofit/rules";
 
 /**
- * Augmented Accountants: monthly close for nonprofits. Classifies into the same
+ * Monthly close for nonprofits. Classifies into the same
  * catalog as Form 990, so the year-end return is a projection of these books.
  */
 export interface BooksIntake {
@@ -67,7 +67,7 @@ const rules: Rule<Ctx>[] = [
 export const books = defineProduct<BooksIntake, BooksData>({
   slug: "books",
   line: "Easier Books",
-  name: "Monthly close (Augmented Accountants)",
+  name: "Monthly close",
   tagline: "Nonprofit books closed every month, reviewed by an accountant, ready for your board and your 990.",
   status: "beta",
   reviewerCredentials: ["CPA", "EA", "Senior accountant"],

@@ -9,8 +9,8 @@ import { activeTheme, themeStyle } from "@/ui/theme";
 export const metadata: Metadata = {
   // Link previews need an absolute image address.
   metadataBase: new URL(publicBaseUrl() ?? "http://localhost:3000"),
-  title: "easier.company — nonprofit returns and books at flat prices",
-  description: "AI-prepared, professionally signed nonprofit tax and accounting services at published flat prices.",
+  title: "Business chores made easier — easier.company",
+  description: "Nonprofit tax returns and monthly books, and FAA compliance records, at published flat prices.",
   openGraph: { type: "website", siteName: "easier.company" },
   twitter: { card: "summary_large_image" },
 };

@@ -201,7 +201,7 @@ describe("AI path", () => {
   });
 });
 
-describe("Books (Augmented Accountants module)", () => {
+describe("Books module", () => {
   it("reuses the nonprofit ledger and rules", async () => {
     const base = input990("tb-ez.csv");
     const draft = await buildDraft(books, { ...base, period: "2026-09-30", intake: { basis: "accrual" } });
