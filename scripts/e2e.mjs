@@ -637,6 +637,55 @@ async function main() {
     desk = await alice.submit(desk, op("add_item"), { name: "Hazmat training", months: "24" });
     assert.match(text(desk), /Hazmat training\s*Your own item\s*Every 24 calendar months/);
 
+    // Kai's own page: confirm the aircraft, take the test by private link, certify it, and record a check.
+    const pilotUrl = desk.doc.querySelectorAll("a").find((a) => /\/pilots\//.test(a.getAttribute("href") ?? "")).getAttribute("href");
+    assert.ok(desk.html.includes("part-135/subpart-G/section-135.293#p-135.293(a)"), "regulation link missing");
+    let page = await alice.submit(await alice.get(pilotUrl), op("profile"), { aircraft: "airplane", ifr: "yes" });
+    assert.match(text(page), /Airplane · IFR/);
+    page = await alice.submit(page, op("create_link"));
+    const link = new URL(page.doc.querySelector("input[aria-label='Private link']").getAttribute("value"));
+    page = await alice.submit(page, op("assign_test"));
+    const kai = new Browser();
+    let mine = await kai.get(link.pathname);
+    assert.equal(mine.status, 200);
+    assert.match(mine.headers.get("cache-control"), /no-store/);
+    assert.match(text(mine), /Your test is ready/);
+    assert.doesNotMatch(text(mine), /private link|Withdraw/);
+    const sheet = await kai.get(mine.doc.querySelectorAll("a").find((a) => /\?test=/.test(a.getAttribute("href") ?? "")).getAttribute("href"));
+    // The starter bank lists the right answers on the desk; a pilot's page must not.
+    assert.doesNotMatch(sheet.html, /"answer"|Correct:/);
+    const bank = new Map([...readFileSync(path.join(root, "src/programs/part-135/questions.ts"), "utf8").matchAll(/text: ("(?:[^"\\]|\\.)*"), choices: \[("(?:[^"\\]|\\.)*")/g)].map((m) => [JSON.parse(m[1]), JSON.parse(m[2])]));
+    const answers = {};
+    sheet.doc.querySelectorAll("fieldset").forEach((f, n) => {
+      const right = bank.get(text({ doc: f.querySelector("p.font-bold") }).trim());
+      const label = f.querySelectorAll("label").find((l) => text({ doc: l }).trim() === right);
+      assert.ok(label, `no matching answer for question ${n + 1}`);
+      answers[`q${n}`] = label.querySelector("input").getAttribute("value");
+    });
+    mine = await kai.submit(sheet, op("submit_test"), answers);
+    assert.match(text(mine), /You passed the written part/);
+    mine = await kai.submit(mine, op("submit_credit"), { item: "recurrent", date: today, provider: "part142", givenBy: "Harbor Training Center" });
+    assert.match(text(mine), /Recurrent training\s*Waiting for the employer/);
+    assert.equal((await kai.get(`${link.pathname}x`)).status, 404);
+    assert.equal((await bob.get(pilotUrl)).status, 404);
+
+    assert.match(text(await alice.get(deskUrl)), /Waiting for you.*Knowledge test passed at 100%.*Recurrent training submitted for credit/);
+    page = await alice.get(pilotUrl);
+    const attest = { checkPilot: "Cam Pike", certificate: "1234567", attested: true };
+    assert.match(text(await alice.submit(page, op("certify_test"), attest)), /was covered/);
+    const covered = { cover_1: "both", cover_2: "oral", cover_3: "oral", cover_4: "written", cover_5: "written", cover_6: "written", cover_7: "written", cover_8: "none" };
+    page = await alice.submit(page, op("certify_test"), { ...attest, ...covered });
+    assert.match(text(page), /Knowledge test\s*Certified, 100%/);
+    page = await alice.submit(page, op("decide_credit"), { decidedBy: "Alice", confirmed: true });
+    assert.match(text(page), /Recurrent training\s*Credited/);
+    const line = (f) => op("record_check")(f) && f.querySelector("input[name=item]")?.getAttribute("value") === "293b";
+    page = await alice.submit(page, line, { ...attest, aircraft: "Cessna 208B", mark_ground: "S", mark_takeoff: "S", mark_flight: "S", mark_landing: "S", mark_emergency: "S", result: "pass" });
+    assert.match(text(page), /Competency check\s*Passed/);
+    const record = await alice.get(page.doc.querySelectorAll("a").find((a) => /\?record=/.test(a.getAttribute("href") ?? "")).getAttribute("href"));
+    assert.match(text(record), /Cam Pike, certificate 1234567/);
+    // Put the old competency check back for the due-list checks below.
+    desk = await alice.submit(await alice.get(deskUrl), entry("293b"), { date: "2020-01-15", due: "" });
+
     const csvFile = await alice.get(`${deskUrl}/due-list.csv`);
     assert.equal(csvFile.status, 200);
     assert.match(csvFile.headers.get("content-type"), /text\/csv/);

@@ -107,27 +107,35 @@ It is a program, not a product: there is no engagement, quote, draft, or reviewe
 
 ## Part 135 Currency Desk
 
-An ongoing program for operators under 14 CFR part 135: each pilot's checks, recurrent training and medical with their due dates. It is off unless `P135_ENABLED=1`. When on, it is listed on the signed-in home page and each organization page links to `/p135/{orgId}`. It began as the Onefile due-date tracker and was brought into Easier Compliance in December 2026.
+An ongoing program for operators under 14 CFR part 135: a page for each pilot that walks through what is due, the written knowledge test, flight check forms, and due dates for checks, training and medicals. It is off unless `P135_ENABLED=1`. When on, it is listed on the signed-in home page and each organization page links to `/p135/{orgId}`. It began as the Onefile due-date tracker and was brought into Easier Compliance in December 2026.
 
-Like Part 120 it is a program, not a product: no engagement, quote, draft, or reviewer. The operator's own people enter the dates, and the operator's director of operations or chief pilot stays responsible for crew currency.
+Like Part 120 it is a program, not a product: no engagement, quote, draft, or reviewer. The operator's own people run it, an authorized check pilot certifies each test and check, and the operator's director of operations or chief pilot stays responsible for crew currency.
 
 | Section | What it does |
 | --- | --- |
 | Summary | Counts of items overdue, in the grace month, due in 30 days, due in 31 to 90 days, and not recorded |
 | Due next | Every item with a due date, earliest first; `due-list.csv` for a spreadsheet or scheduling system |
 | Pilots | One file per pilot; record a completion date, a due-date override, or not applicable |
+| Waiting for you | Passed knowledge tests to certify, and training pilots have submitted for credit |
+| Pilot page (`/pilots/{id}`) | The walkthrough, most urgent step first, with the form that finishes each step; printable test and check records; the pilot's private link |
+| Knowledge test questions | The starter bank and the operator's own questions, by subject of 135.293(a) |
 | Tracked items | The built-in items plus up to 20 of the operator's own, each with an interval in calendar months |
 
-**Rules** live in `src/programs/part-135/rules.ts` as pure functions with their citations. **The intervals were entered from memory of the regulations in December 2026 and have not been checked against the current text or by a Part 135 practitioner.** Do that before inviting an outside operator.
+**Rules** live in `src/programs/part-135/rules.ts` as pure functions with their citations. The intervals were checked against the eCFR text in December 2026. **Neither they nor the starter test questions (`questions.ts`) have been reviewed by a check pilot or Part 135 practitioner.** Do that before an outside operator relies on them. `src/programs/regs.ts` turns each citation into a link.
 
 - 135.293(a) knowledge test and 135.293(b) competency check: 12 calendar months. 135.297 instrument proficiency check: 6. 135.299 line check: 12. Recurrent training (135.351): 12. The 297 and 299 items apply to pilots in command.
 - A due date is the last day of the month. Checks and training get one grace month (135.301(a), 135.323(b)).
-- Completing an item early or in the grace month normally keeps the original due month. The desk does not infer that: the operator enters the month as a due-date override.
-- A medical certificate is a fixed expiry date the operator enters.
+- Completing an item in the month before or after its due month keeps the original due month (`keptDue`). A due-date override replaces the computed month.
+- A medical certificate's expiry is worked out from class, examination date and age (61.23(d)), or entered.
+- A check that was not passed shows as "Not passed" until it is passed (135.301(b)).
 
-**Data.** `p135_programs` holds the time zone. `p135_records` holds one row per pilot or operator-defined item, sealed with the organization's key and bound to its kind and id. `p135_log` is append-only. Row-level security admits organization members only; staff have no policy. The restricted role cannot delete records, change the log, or change the program row, so pilots and items are archived instead of deleted.
+**Tests, checks and credit** (`src/programs/part-135/testing.ts`). 135.293(a) requires the FAA or an authorized check pilot to give the knowledge test, so the app builds, presents and scores the written part, and nothing is recorded as complete until a check pilot states how each subject was covered and certifies it. Subjects 1 to 3 cannot be covered by starter questions alone, because they include the operator's own manual, aircraft and loading. Flight checks are recorded on a form a check pilot completes. A pilot can submit outside training for credit; the employer decides, and only its own training or training from another part 135 carrier or a part 142 center under a contract or other arrangement (135.324) can be credited. Records are per operator: nothing carries from one employer to another.
 
-**Not built:** terms of use specific to the desk, base-month inference, PRD reporting, training-record documents, reminders by email or text, import from a spreadsheet, and API access for scheduling systems.
+**Pilot links.** `/pilot/{token}` opens one pilot's page with no account. The token is signed, lasts 90 days, and reads through row-level security as the member who created it, so it stops working if that member leaves, or when it is replaced or turned off.
+
+**Data.** `p135_programs` holds the time zone. `p135_records` holds one row per pilot, operator-defined item, test, check, question or credit submission, sealed with the organization's key and bound to its kind and id. `p135_log` is append-only. Row-level security admits organization members only; staff have no policy. The restricted role cannot delete records, change the log, or change the program row, so pilots and items are archived instead of deleted.
+
+**Not built:** terms of use specific to the desk, PRD reporting, uploaded training documents, one pilot profile across employers, reminders by email or text, import from a spreadsheet, and API access for scheduling systems.
 
 ## Funnel: visit to purchase
 
@@ -227,6 +235,7 @@ npm run check      # typecheck → unit/integration tests → production build �
 - `tests/part120.test.ts`: Part 120 rules: clearance gate, draw planning, event clocks, reports, retention, annual report, self-audit.
 - `tests/part120-services.test.ts`: Part 120 lifecycle against real Postgres (PGlite) with RLS, including denial to other tenants and to staff.
 - `tests/part135.test.ts`, `tests/part135-services.test.ts`: Part 135 due dates, grace months, the board and the export; the desk's lifecycle against real Postgres (PGlite) with RLS, including denial to other tenants and to staff.
+- `tests/part135-testing.test.ts`: citation links, building and scoring tests, certification, flight checks, kept due months, medical expiry, the walkthrough, pilot links, and credit for outside training.
 - `tests/funnel.test.ts`: visitor counts, what they store, and the funnel from visit to paid invoice.
 - `tests/trials.test.ts`: trial storage and limits, saving a trial to an organization, and the trial balance previews.
 - `tests/launch.test.ts`: launch checks, line availability, and the site terms hash.
