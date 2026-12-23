@@ -31,10 +31,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
   const hero = (
     <section className="mx-auto max-w-6xl px-4 pb-12 pt-6 sm:pt-10" aria-labelledby="hero">
       <Headline />
-      <p className="kicker mt-6 text-sm sm:text-base">Form 990 • Monthly books • Flat prices</p>
+      <p className="kicker mt-6 text-sm sm:text-base">Returns • Books • Compliance • Flat prices</p>
       <p className="mt-4 max-w-[60ch] text-[17px] text-on-bg">
-        Software prepares your nonprofit&apos;s annual return and monthly books. A licensed professional reviews and signs
-        every return. You pay a published flat price, a fraction of what a traditional firm charges.
+        Every organization has paperwork that keeps coming back. We start with nonprofit tax returns, monthly nonprofit
+        books, and FAA compliance records. Software does the preparation, a licensed professional signs every tax return,
+        and every price is flat and published.
       </p>
       <div className="mt-7 flex flex-wrap items-center gap-5">
         <Link href={start} className={buttonClass("primary")}>
@@ -97,7 +98,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
         </p>
       </Card>
 
-      <Card title="How it works">
+      <Card title="How returns and books work">
         <ol className="list-decimal space-y-2 pl-6 text-sm">
           <li>
             <b>Upload your books.</b> Export a trial balance from QuickBooks, Xero, or Aplos. Accounts are classified to IRS
@@ -147,7 +148,7 @@ const WaitlistForm = () => (
 
 const Headline = () => (
   <h1 id="hero" className="display flat text-[clamp(2.2rem,7vw,5.5rem)]">
-    Nonprofit and small business chores,
+    Business chores
     <br />
     made <span className="pop">easier</span>.
   </h1>
@@ -216,7 +217,7 @@ function Teaser({ joined, error }: { joined?: string; error?: string }) {
       <section aria-labelledby="coming">
         <h2 id="coming" className="text-2xl uppercase">What&apos;s coming</h2>
         <p className="mt-1 max-w-[62ch] text-sm text-muted">
-          One firm for the back office. We start with nonprofit returns and books, then add each service as it is ready.
+          One firm for the back office. We start with a few chores, then add each service as it is ready.
         </p>
         <div className="mt-5 grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
           {COMING.map((c) => (
@@ -247,7 +248,7 @@ function Teaser({ joined, error }: { joined?: string; error?: string }) {
       <section id="waitlist" className="mx-auto mt-10 max-w-xl scroll-mt-6">
         <Notice error={error} success={joined ? "You're on the list. We'll email you when we open." : undefined} />
         <Card title="Join the waitlist">
-          <p className="mb-4 text-sm">Get early access when we open, starting with nonprofits.</p>
+          <p className="mb-4 text-sm">Get early access when we open.</p>
           <WaitlistForm />
         </Card>
         <p className="text-sm">

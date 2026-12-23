@@ -178,7 +178,7 @@ async function main() {
   const anon = new Browser();
   const home = await anon.get("/");
   assert.equal(home.status, 200);
-  assert.match(text(home), /Nonprofit and small business chores,\s*made easier\./);
+  assert.match(text(home), /Business chores\s*made easier\./);
   assert.match(text(home), /Join the waitlist/);
   for (const area of ["Taxes", "Books", "Audit readiness", "Securities", "Documents", "Fundraising research"])
     assert.match(text(home), new RegExp(area));
