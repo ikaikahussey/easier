@@ -55,11 +55,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
         {PRODUCTS.map((p) => {
           const status = productStatus(p);
           return (
-            <Card key={p.slug} title={`${p.line}${p.status === "beta" ? " (beta)" : ""}`}>
+            <Card key={p.slug}>
               <h2 className="text-2xl">{p.name}</h2>
               <p className="mt-2 text-sm">{p.tagline}</p>
               <p className="mt-3 text-sm font-bold">{FROM[p.slug]}</p>
-              <p className="mt-1 text-xs text-muted">Signed by: {p.reviewerCredentials.join(", ")}</p>
+              <p className="mt-1 text-xs text-muted">{p.status === "beta" && "Beta. "}Signed by: {p.reviewerCredentials.join(", ")}</p>
               <p className="mt-3 text-sm font-bold">
                 <Link href={`/${p.slug}`}>Preview it with your own numbers</Link>
               </p>
@@ -68,7 +68,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
           );
         })}
         {activePrograms().map((p) => (
-          <Card key={p.slug} title={`${p.line}${p.status === "beta" ? " (beta)" : ""}`}>
+          <Card key={p.slug}>
             <h2 className="text-2xl">{p.name}</h2>
             <p className="mt-2 text-sm">{p.tagline}</p>
             <p className="mt-3 text-sm font-bold">
@@ -77,7 +77,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
             </p>
             <p className="mt-3 text-sm font-bold">{priceSummary(p.pricing)}</p>
             {p.status === "beta" && <p className="mt-1 text-sm">{BETA_BILLING}</p>}
-            <p className="mt-1 text-xs text-muted">Signed by: {p.signedBy}</p>
+            <p className="mt-1 text-xs text-muted">{p.status === "beta" && "Beta. "}Signed by: {p.signedBy}</p>
           </Card>
         ))}
       </div>
