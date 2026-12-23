@@ -209,6 +209,19 @@ async function main() {
     assert.ok(home.doc.querySelector(`footer a[href="${p}"]`), `${p} not linked from the footer`);
   }
   assert.match(await (await anon.request("/robots.txt")).text(), /Disallow: \/app/);
+  // Shared links show the brand mark: every public page names an icon and a preview image that load signed out.
+  for (const url of ["/", "/part-120", "/part-135", "/form-990", "/books", "/fuel-tanks", "/labor-pledge"]) {
+    const { doc } = await anon.get(url);
+    const meta = (p) => doc.querySelector(`meta[property="${p}"]`)?.getAttribute("content");
+    assert.equal(meta("og:title"), doc.querySelector("title").text, `${url} preview title`);
+    const icon = doc.querySelector('link[rel="apple-touch-icon"]')?.getAttribute("href");
+    assert.ok(meta("og:image")?.startsWith(BASE), `${url} preview image address: ${meta("og:image")}`);
+    for (const src of [meta("og:image"), icon]) {
+      const res = await anon.request(src);
+      assert.equal(res.status, 200, `${url}: ${src}`);
+      assert.equal(res.headers.get("content-type"), "image/png");
+    }
+  }
   assert.match(text(await anon.get("/signup")), /Invitation only until launch/);
 
   const joined = await anon.submit(home, (f) => !!f.querySelector("select[name=kind]"), { email: "Owner@Shop.com", kind: "small_business" });
