@@ -33,9 +33,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ j
       <Headline />
       <p className="kicker mt-6 text-sm sm:text-base">Returns • Books • Compliance • Flat prices</p>
       <p className="mt-4 max-w-[60ch] text-[17px] text-on-bg">
-        Every organization has paperwork that keeps coming back. We start with nonprofit tax returns, monthly nonprofit
-        books, and FAA compliance records. Software does the preparation, a licensed professional signs every tax return,
-        and every price is flat and published.
+        Every organization has paperwork that keeps coming back. Tax returns, monthly books, compliance records. Software
+        does the preparation, licensed professionals sign off, and every price is flat and published. 100% money back
+        guarantee.
       </p>
       <div className="mt-7 flex flex-wrap items-center gap-5">
         <Link href={start} className={buttonClass("primary")}>
