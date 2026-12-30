@@ -17,7 +17,8 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data:",
       "connect-src 'self'",
-      "form-action 'self'",
+      // Order forms answer with a redirect to the payment page, and browsers apply form-action to that redirect.
+      "form-action 'self' https://checkout.stripe.com",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "object-src 'none'",
@@ -36,6 +37,7 @@ const config: NextConfig = {
       { source: "/(app|engagements|review|p120|p135)/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
       { source: "/(part-120|part-135)/:page(desk|save)", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
       { source: "/(part-135/desk/pilots|pilot)/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
+      { source: "/pay/order/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
     ];
   },
 };

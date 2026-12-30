@@ -6,6 +6,8 @@
  *   npm run build && npm run e2e
  */
 import { spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
+import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +16,9 @@ import { parse } from "node-html-parser";
 
 const PORT = 3100;
 const BASE = `http://localhost:${PORT}`;
+const PAY_PORT = 3101;
+const PAY_TOKEN = "e2e-site-token";
+const PAY_SECRET = "e2e-webhook-secret-0123456789";
 const root = path.resolve(import.meta.dirname, "..");
 const dbDir = mkdtempSync(path.join(tmpdir(), "easier-e2e-"));
 let log = "";
@@ -41,6 +46,9 @@ function start(overrides = {}) {
       CONTACT_EMAIL: "hello@easier.company",
       SESSION_SECRET: "e2e-session-secret-0123456789abcdefghij",
       DATA_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString("base64"),
+      EASIER_URL: `http://localhost:${PAY_PORT}`,
+      EASIER_TOKEN: PAY_TOKEN,
+      EASIER_WEBHOOK_SECRET: PAY_SECRET,
       ...overrides,
     },
   });
@@ -49,6 +57,31 @@ function start(overrides = {}) {
   return child;
 }
 let server = start();
+
+/**
+ * A stand-in for Easier Pay, which opens Stripe's payment page in production. It hands out
+ * payment pages, answers status from what the test marks paid, and keeps what it was asked.
+ */
+const payStack = { checkouts: [], paid: new Set() };
+const payServer = createServer(async (req, res) => {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  const send = (status, json) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(json));
+  if (req.method === "GET" && req.url.startsWith("/checkout/")) return res.writeHead(200, { "content-type": "text/html" }).end("<html><body><h1>Stand-in payment page</h1></body></html>");
+  if (req.headers.authorization !== `Bearer ${PAY_TOKEN}`) return send(401, { error: { code: "unauthorized", message: "unknown token" } });
+  const asked = JSON.parse(body || "{}");
+  if (req.url === "/pay/v1/checkout") {
+    const id = `cs_test_${payStack.checkouts.length + 1}`;
+    payStack.checkouts.push({ id, ...asked });
+    return send(200, { checkoutId: id, url: `http://localhost:${PAY_PORT}/checkout/${id}`, applicationFeeCents: Math.round(asked.amountCents * 0.001), account: "stack" });
+  }
+  if (req.url === "/pay/v1/status") {
+    const found = payStack.checkouts.findLast((c) => c.reference === asked.reference);
+    if (!found) return send(404, { error: { code: "not_found", message: "checkout not found" } });
+    return send(200, { checkoutId: found.id, reference: found.reference, status: payStack.paid.has(found.reference) ? "paid" : "open", amountCents: found.amountCents });
+  }
+  send(404, { error: { code: "not_found", message: "no such operation" } });
+}).listen(PAY_PORT);
 
 async function ready() {
   for (let i = 0; i < 60 && !log.includes("Ready"); i++) await sleep(500);
@@ -720,6 +753,7 @@ async function main() {
 
   await trials(alice, rita);
   await previews();
+  await payments();
   await funnel(rita);
   await openToThePublic();
   console.log("E2E passed");
@@ -843,6 +877,122 @@ async function previews() {
   assert.doesNotMatch(books, /Which return you file/);
 }
 
+/** A one-time offer ordered and paid with no account, through the stand-in for Easier Pay. */
+async function payments() {
+  const sign = (body, secret = PAY_SECRET, t = Math.floor(Date.now() / 1000)) => `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${body}`).digest("hex")}`;
+  /** Easier Pay forwarding an event to the site. */
+  const deliver = (body, signature) =>
+    new Browser().request("/api/easier", { method: "POST", body, headers: { "content-type": "application/json", ...(signature ? { "x-easier-signature": signature } : {}) } });
+  const paidEvent = (c, amount = c.amountCents) =>
+    JSON.stringify({
+      id: `dlv_${c.id}`,
+      source: "pay",
+      type: "checkout.session.completed",
+      created: new Date().toISOString(),
+      data: { id: `evt_${c.id}`, type: "checkout.session.completed", data: { object: { id: c.id, payment_status: "paid", amount_total: amount, metadata: { project_id: "prj_e2e", reference: c.reference } } } },
+    });
+  const orderForm = (f) => !!f.querySelector("input[name=headcount]");
+  const payForm = (f) => !!f.querySelector("input[name=token]") && /Pay \$299/.test(f.text);
+  const page = (id) => `http://localhost:${PAY_PORT}/checkout/${id}`;
+
+  // The offer's page is public, unlisted, and the only offer.
+  const buyer = new Browser();
+  buyer.address = "198.51.100.30";
+  const offer = await buyer.get("/pay/part-135-review");
+  assert.equal(offer.status, 200);
+  assert.match(text(offer), /For operators under 14 CFR part 135\s*Part 135 pilot records review/);
+  assert.match(text(offer), /\$299\s*One time, for up to 10 pilots\. No subscription and nothing to install\./);
+  assert.match(text(offer), /Continue to payment: \$299/);
+  assert.match(offer.html, /<meta name="robots" content="noindex"/);
+  assert.equal((await buyer.get("/pay/anything-else")).status, 404);
+  assert.equal((await buyer.get("/pay/order")).status, 404);
+  for (const p of ["/", "/part-135"]) assert.ok(!(await buyer.get(p)).doc.querySelector('a[href^="/pay"]'), `${p} links to an order page`);
+
+  // The server checks the form again: nothing is opened for more pilots than the price covers.
+  const who = { company: "Example Air LLC", name: "Pat Example", email: "Ops@ExampleAir.example" };
+  const refused = await buyer.submit(offer, orderForm, { ...who, headcount: "11" });
+  assert.match(refused.url, /\/pay\/part-135-review\?error=/);
+  assert.match(text(refused), /This price covers up to 10 pilots\. For more, ask us for a quote/);
+  assert.equal(payStack.checkouts.length, 0);
+
+  // Ordering opens a payment page for the offer's price and sends the buyer to it.
+  const sent = await buyer.submit(offer, orderForm, { ...who, headcount: "6" });
+  assert.equal(sent.url, page("cs_test_1"));
+  assert.match(text(sent), /Stand-in payment page/);
+  const [first] = payStack.checkouts;
+  assert.equal(first.amountCents, 29900);
+  assert.equal(first.description, "Part 135 pilot records review for Example Air LLC");
+  assert.equal(first.customerEmail, "ops@exampleair.example");
+  assert.match(first.reference, /^[0-9a-f-]{36}$/);
+  assert.match(first.successUrl, new RegExp(`^${BASE}/pay/order/[\\w-]{43}\\?returned=1$`));
+  assert.equal(first.cancelUrl, first.successUrl.replace("returned=1", "cancelled=1"));
+
+  // The buyer backs out of the payment page: not charged, order kept, and a way to pay.
+  const left = await buyer.get(first.cancelUrl);
+  assert.match(text(left), /Payment not finished\s*You have not been charged\./);
+  assert.match(text(left), /Example Air LLC.*Number of pilots\s*6.*Pat Example, ops@exampleair\.example.*Price\s*\$299/);
+  assert.match(left.headers.get("cache-control"), /no-store/);
+  const again = await buyer.submit(left, payForm);
+  assert.equal(again.url, page("cs_test_2"));
+  const second = payStack.checkouts[1];
+  assert.equal(second.reference, first.reference);
+  assert.equal(second.successUrl, first.successUrl);
+
+  // Back from the payment page before the payment is confirmed: the page waits and reloads itself, for a minute.
+  const waiting = await buyer.get(second.successUrl);
+  assert.match(text(waiting), /Confirming your payment/);
+  assert.match(waiting.html, /<meta http-equiv="refresh" content="5;url=\/pay\/order\/[\w-]{43}\?returned=2"/);
+  assert.ok(!waiting.doc.querySelectorAll("form").some(payForm), "a second payment is offered while the first is being confirmed");
+  const gaveUp = await buyer.get(second.successUrl.replace("returned=1", "returned=12"));
+  assert.match(text(gaveUp), /Payment not confirmed yet.*If you paid, do not pay again/);
+  assert.doesNotMatch(gaveUp.html, /http-equiv="refresh"/);
+
+  // Only an event signed with the site's secret, for the order's own amount, marks it paid.
+  const body = paidEvent(second);
+  assert.equal((await deliver(body, sign(body, "forged-secret"))).status, 400);
+  assert.equal((await deliver(body)).status, 400);
+  assert.equal((await deliver(body, sign(body, PAY_SECRET, Math.floor(Date.now() / 1000) - 3600))).status, 400);
+  const cheap = paidEvent(second, 100);
+  let answer = await deliver(cheap, sign(cheap));
+  assert.equal(answer.status, 200);
+  assert.deepEqual(await answer.json(), { ignored: "amount does not match the order" });
+  assert.match(text(await buyer.get(second.successUrl)), /Confirming your payment/);
+  answer = await deliver(body, sign(body));
+  assert.equal(answer.status, 200);
+  assert.deepEqual(await answer.json(), { paid: second.reference });
+  assert.deepEqual(await (await deliver(body, sign(body))).json(), { paid: second.reference }); // sent twice
+
+  // The receipt, and what to send next.
+  const receipt = await buyer.get(second.successUrl);
+  assert.match(text(receipt), /Payment received\s*Thank you\. We received \$299 for Example Air LLC\./);
+  assert.match(text(receipt), /Order\s*[0-9A-F]{8}.*Paid\s*\$299\s*Date\s*\w+ \d{1,2}, \d{4} \(UTC\)/);
+  assert.match(text(receipt), /Send us a list with each pilot's initials.*Send the list to hello@easier\.company and quote order [0-9A-F]{8}\./);
+  assert.ok(!receipt.doc.querySelectorAll("form").some(payForm), "a paid order can be paid again");
+  assert.match(text(await buyer.get(first.cancelUrl)), /Payment received/);
+
+  // When the event never arrives, the order's page finds the payment by asking Easier Pay.
+  const other = new Browser();
+  other.address = "198.51.100.31";
+  await other.submit(await other.get("/pay/part-135-review"), orderForm, { company: "Sample Charters", name: "Sam Example", email: "sam@samplecharters.example", headcount: "3" });
+  const third = payStack.checkouts[2];
+  assert.match(text(await other.get(third.successUrl)), /Confirming your payment/);
+  payStack.paid.add(third.reference);
+  assert.match(text(await other.get(third.successUrl)), /Payment received\s*Thank you\. We received \$299 for Sample Charters\./);
+
+  // An order nobody pays, and addresses that are not an order.
+  await other.submit(await other.get("/pay/part-135-review"), orderForm, { company: "Never Paid Air", name: "Nan Example", email: "nan@neverpaid.example", headcount: "10" });
+  assert.equal((await other.get("/pay/order/not-a-token")).status, 404);
+  assert.equal((await other.get(`/pay/order/${first.reference}`)).status, 404);
+
+  // The admin sees every order and who to write to.
+  const { b: ada } = await signIn("ada@easier.company");
+  const admin = await ada.get("/admin");
+  assert.match(text(admin), /Online payments\s*Ready\s*Easier Pay is connected/);
+  assert.match(text(admin), /Online payments\s*2 paid, \$598\.00/);
+  assert.match(text(admin), /Part 135 pilot records review, 6 pilots\s*Example Air LLC\s*Pat Example, ops@exampleair\.example\s*\$299\.00\s*Paid \d{4}-\d{2}-\d{2}/);
+  assert.match(text(admin), /Never Paid Air\s*Nan Example, nan@neverpaid\.example\s*\$299\.00\s*Not paid/);
+}
+
 /** /admin follows visitors through to the paid invoice. The steps above produced the later counts. */
 async function funnel(rita) {
   const post = (b, body, headers = {}) => b.request("/count", { method: "POST", body, headers });
@@ -888,7 +1038,7 @@ async function openToThePublic() {
   process.kill(-server.pid, "SIGKILL");
   await sleep(500);
   log = "";
-  server = start({ SITE_ACCESS: "open", PREPARER_OF_RECORD: "", ACCESS_EMAILS: "" });
+  server = start({ SITE_ACCESS: "open", PREPARER_OF_RECORD: "", ACCESS_EMAILS: "", EASIER_TOKEN: "" });
   await ready();
   const signupForm = (f) => !!f.querySelector("input[name=name]") && !!f.querySelector("input[name=confirm]");
 
@@ -955,6 +1105,11 @@ async function openToThePublic() {
   const { b: ada } = await signIn("ada@easier.company");
   const admin = await ada.get("/admin");
   assert.match(text(admin), /Launch readiness\s*Open to the public/);
+  // With Easier Pay disconnected nothing can be ordered or reported paid; the orders already taken still show.
+  assert.equal((await anon.get("/pay/part-135-review")).status, 404);
+  assert.equal((await anon.request("/api/easier", { method: "POST", body: "{}" })).status, 404);
+  assert.match(text(admin), /Online payments\s*Open item\s*EASIER_URL, EASIER_TOKEN and EASIER_WEBHOOK_SECRET are not all set/);
+  assert.match(text(admin), /Online payments\s*Not connected.*Example Air LLC/);
   assert.match(text(admin), /Email delivery\s*Blocks launch\s*MAIL_TRANSPORT=log/);
   assert.match(text(admin), /Preparer of record \(Tax, Books\)\s*Open item/);
   assert.match(text(admin), /Legal text reviewed by counsel\s*Open item\s*Still marked draft: Terms of service, Privacy policy/);
@@ -977,6 +1132,7 @@ const stop = (code) => {
   try {
     process.kill(-server.pid, "SIGKILL");
   } catch {}
+  payServer.close();
   rmSync(dbDir, { recursive: true, force: true });
   process.exit(code);
 };

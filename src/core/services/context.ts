@@ -7,6 +7,7 @@ import { llmFromEnv } from "../ai/anthropic";
 import type { NonprofitRegistry } from "../connectors/nonprofit-registry";
 import { faaAirOperators, type AirOperatorSource } from "../connectors/air-operators";
 import { propublicaRegistry } from "../connectors/nonprofit-registry";
+import { payFromEnv, type Pay } from "../pay";
 import type { Role } from "../workflow";
 
 export interface Actor {
@@ -40,13 +41,15 @@ export interface ServiceDeps {
   llm?: Llm;
   registry?: NonprofitRegistry;
   airOperators?: AirOperatorSource;
+  /** Easier Pay. Undefined when it is not connected: nothing can be paid online. */
+  pay?: Pay;
 }
 
 let deps: ServiceDeps | undefined;
 export const configureServices = (d: ServiceDeps | undefined) => {
   deps = d;
 };
-export const getDeps = (): ServiceDeps => (deps ??= { llm: llmFromEnv(), registry: propublicaRegistry(), airOperators: faaAirOperators() });
+export const getDeps = (): ServiceDeps => (deps ??= { llm: llmFromEnv(), registry: propublicaRegistry(), airOperators: faaAirOperators(), pay: payFromEnv() });
 
 /**
  * Load an organization's vault inside a tenant transaction. RLS returns the key only
