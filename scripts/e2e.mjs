@@ -857,6 +857,8 @@ async function desks(alice, bob, rita) {
   assert.match(text(pub), /Our staff have no access to it/);
   assert.ok(pub.html.includes("https://www.ecfr.gov/current/title-29/section-1910.1030"), "rule link missing");
   assert.match(text(await anon.get("/tank-inspections")), /Not checked at its source/);
+  // The demand-test page points to the desk while it is switched on.
+  assert.ok((await anon.get("/fuel-tanks")).doc.querySelector('a[href="/tank-inspections"]'), "/fuel-tanks does not link to the Fuel Tank Desk");
   const asked = await anon.submit(pub, (f) => !!f.querySelector("input[name=email]") && !f.querySelector("input[name=company]"), { email: "office@hilodental.example" });
   assert.match(text(asked), /Request received/);
   const robots = await (await anon.request("/robots.txt")).text();

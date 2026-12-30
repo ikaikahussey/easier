@@ -164,7 +164,7 @@ Seventeen more compliance desks run on one engine. Each is a module in `src/prog
 | `/water-system` | Small Water System Desk | Community water systems, 40 CFR part 141 subpart O | |
 | `/crew-testing` | Crew Testing Desk | Marine employers, 46 CFR part 16 | |
 
-`/fuel-tanks` is still the demand test and still says the service does not exist. Change that page when `tank-inspections` is switched on.
+`/fuel-tanks` is still the demand test for a managed service that does not exist. When `tank-inspections` is switched on, the page also points to the Fuel Tank Desk.
 
 **What a desk is.** A record and a calendar. The client's own responsible person records that each item was done, when, and who signed; where the rule names a signer, the form shows the statement they confirm and refuses without it. A desk holds no documents and decides nothing. It asks for no Social Security numbers, license numbers, medical details or test results, and refuses text shaped like a Social Security number.
 
