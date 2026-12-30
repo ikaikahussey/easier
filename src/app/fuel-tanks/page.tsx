@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { requestFuelTankHelpAction } from "@/app/actions";
+import { liveDesk } from "@/programs/desks";
 import { FUEL_TANKS } from "@/programs/fuel-tanks/self-check";
 import { Button, Card, inputClass, Notice, PageTitle, Shell } from "@/ui/components";
 import { CountView } from "@/ui/count-view";
@@ -25,6 +26,8 @@ const WOULD: [string, string][] = [
 export default async function FuelTanksPage({ searchParams }: { searchParams: Promise<{ requested?: string; error?: string }> }) {
   const actor = await currentActor();
   const { requested, error } = await searchParams;
+  // The self-serve desk exists once it is switched on; the managed service below still does not.
+  const tankDesk = liveDesk("tank-inspections");
   return (
     <Shell actor={actor}>
       <CountView line={FUEL_TANKS.slug} step="visit" />
@@ -33,6 +36,15 @@ export default async function FuelTanksPage({ searchParams }: { searchParams: Pr
         Answer ten questions about one site and see which federal requirements need attention. It is free and needs no account.
       </p>
       <TankSelfCheck />
+      {tankDesk && (
+        <Card title="Keep the record yourself, today">
+          <p className="max-w-[72ch] text-sm">
+            The <a className="font-bold underline" href={`/${tankDesk.slug}`}>{tankDesk.name}</a> is open now, in beta and free. It records each
+            site&rsquo;s walkthroughs and equipment tests with who signed them, and gives Class C operators a written test. You keep the record; we do
+            none of the work below.
+          </p>
+        </Card>
+      )}
       <Card title="A service we are considering">
         <p className="mb-4 max-w-[72ch] text-sm">
           <b>This service is not available yet.</b> We are asking owners whether they would hand this work to us before we build it. It would cover:

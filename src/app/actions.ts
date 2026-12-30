@@ -126,13 +126,13 @@ export async function joinWaitlistAction(fd: FormData) {
   });
 }
 
-/** Public request for access to a program, from its page. Stored on the waitlist as an aviation contact. */
+/** Public request for access to a program, from its page. Stored on the waitlist under the program's kind: aviation unless it says otherwise. */
 export async function requestProgramAccessAction(fd: FormData) {
   const program = activePrograms().find((p) => p.slug === str(fd, "program"));
   if (!program) redirect("/");
   try {
     await limit("waitlist", 10, HOUR);
-    await joinWaitlist(str(fd, "email"), "aviation");
+    await joinWaitlist(str(fd, "email"), program.waitlist ?? "aviation");
   } catch (err) {
     redirect(`/${program.slug}?error=${encodeURIComponent(message(err))}#access`);
   }

@@ -280,8 +280,16 @@ describe("on a saved desk", () => {
     const kais = await assignTest(dana, org, kai, {}, NOW);
     await expect(submitByLink(token, kais, right(await test(kais)), NOW)).rejects.toThrow(/Test not found/);
     const id = await assignTest(dana, org, ana, {}, NOW);
+    // The link carries the questions without the answer key or the explanations, before and after
+    // the pilot submits, until a check pilot certifies the test.
+    const key = (await test(id)).questions;
+    const keyless = async () => (await openLink(token, NOW)).state.tests.find((t) => t.id === id)!.questions;
+    expect((await keyless()).map((q) => q.text)).toEqual(key.map((q) => q.text));
+    expect((await keyless()).every((q) => q.answer === -1 && q.why === "" && q.cite === undefined)).toBe(true);
     await submitByLink(token, id, right(await test(id)), NOW);
     expect(await test(id)).toMatchObject({ status: "submitted", score: 100 });
+    expect((await keyless()).every((q) => q.answer === -1 && q.why === "")).toBe(true);
+    expect((await test(id)).questions).toEqual(key);
 
     await expect(openLink(`${token}x`, NOW)).rejects.toThrow(NotFoundError);
     await expect(openLink(token, new Date("2027-04-01T00:00:00Z"))).rejects.toThrow(NotFoundError); // expired

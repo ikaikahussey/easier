@@ -672,6 +672,14 @@ const byLink = <T>(token: string, now: Date, fn: (c: Ctx, pilot: WithId<Pilot>) 
   });
 };
 
+/**
+ * A test as a pilot's link may carry it. Until a check pilot has certified a test, or it has
+ * failed, the pilot's page shows no answers, so the answer key and the explanations are taken
+ * out here and never reach the page at all.
+ */
+const withoutKey = (t: WithId<Test>): WithId<Test> =>
+  t.status === "assigned" || t.status === "submitted" ? { ...t, questions: t.questions.map(({ cite: _cite, ...q }) => ({ ...q, answer: -1, why: "" })) } : t;
+
 export interface PilotDesk {
   orgName: string;
   pilot: WithId<Pilot>;
@@ -686,7 +694,7 @@ export async function openLink(token: string, now = new Date()): Promise<PilotDe
   const { pilot, state, today } = await byLink(token, now, async (c, pilot) => ({
     pilot,
     today: c.today,
-    state: { ...c.state, pilots: [pilot], questions: [], tests: c.state.tests.filter((t) => t.pilot === pilot.id), checks: c.state.checks.filter((k) => k.pilot === pilot.id), credits: c.state.credits.filter((x) => x.pilot === pilot.id) },
+    state: { ...c.state, pilots: [pilot], questions: [], tests: c.state.tests.filter((t) => t.pilot === pilot.id).map(withoutKey), checks: c.state.checks.filter((k) => k.pilot === pilot.id), credits: c.state.credits.filter((x) => x.pilot === pilot.id) },
   }));
   const { orgName } = await getDesk({ id: by, email: "", role: "client" }, org);
   return { orgName, pilot, state, today };

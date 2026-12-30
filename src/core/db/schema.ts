@@ -376,3 +376,60 @@ export const p135Log = pgTable(
   },
   (t) => [index("p135_log_org_idx").on(t.orgId, t.createdAt)],
 );
+
+// ── Compliance desks built from a definition ─────────────────────────────────
+// One program row per organization and desk (src/programs/desks). Members of the organization
+// are the only readers and writers. See drizzle/0015_compliance_desks.sql.
+
+export const deskPrograms = pgTable(
+  "desk_programs",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** Which desk: a slug from src/programs/desks. */
+    slug: text("slug").notNull(),
+    timeZone: text("time_zone").notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ name: "desk_programs_pk", columns: [t.orgId, t.slug] })],
+);
+
+/** One sealed row per subject (the organization, a unit, a person), test, question, or own deadline. Archived, never deleted. */
+export const deskRecords = pgTable(
+  "desk_records",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull(),
+    slug: text("slug").notNull(),
+    kind: text("kind").notNull(),
+    dataEnc: text("data_enc").notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "desk_records_program_fk", columns: [t.orgId, t.slug], foreignColumns: [deskPrograms.orgId, deskPrograms.slug] }),
+    index("desk_records_program_kind_idx").on(t.orgId, t.slug, t.kind),
+  ],
+);
+
+/** Append-only log of every change to a desk. */
+export const deskLog = pgTable(
+  "desk_log",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull(),
+    slug: text("slug").notNull(),
+    actorId: uuid("actor_id").references(() => users.id),
+    type: text("type").notNull(),
+    payloadEnc: text("payload_enc"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({ name: "desk_log_program_fk", columns: [t.orgId, t.slug], foreignColumns: [deskPrograms.orgId, deskPrograms.slug] }),
+    index("desk_log_program_idx").on(t.orgId, t.slug, t.createdAt),
+  ],
+);

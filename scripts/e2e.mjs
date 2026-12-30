@@ -43,6 +43,7 @@ function start(overrides = {}) {
       SITE_ACCESS: "",
       P120_ENABLED: "1",
       P135_ENABLED: "1",
+      DESKS_ENABLED: "office-safety,tank-inspections",
       CONTACT_EMAIL: "hello@easier.company",
       SESSION_SECRET: "e2e-session-secret-0123456789abcdefghij",
       DATA_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString("base64"),
@@ -751,6 +752,7 @@ async function main() {
     assert.match((await anon.get(deskUrl)).url, /\/login$/);
   }
 
+  await desks(alice, bob, rita);
   await trials(alice, rita);
   await previews();
   await payments();
@@ -857,6 +859,175 @@ async function trials(alice, rita) {
   staff.jar.set("ec_session", rita.jar.get("ec_session"));
   await staff.submit(await staff.get("/part-120"), openForm, { company: "Trial Air LLC", operation: "part135", timeZone: "Pacific/Honolulu" });
   assert.match(text(await staff.get("/part-120/save")), /Staff accounts cannot own a client organization/);
+}
+
+/**
+ * Desks built from a definition: off unless named, a public page that says what was checked, an
+ * organization's desk with signed completions, a written test taken by private link and scored on
+ * the server, and isolation.
+ */
+async function desks(alice, bob, rita) {
+  const anon = new Browser();
+  const op = (name) => (f) => f.querySelector("input[name=op]")?.getAttribute("value") === name;
+  const on = (name, field, key) => (f) => op(name)(f) && f.querySelector(`input[name=${field}]`)?.getAttribute("value") === key;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Honolulu" }).format(new Date());
+
+  // A desk is offered only when DESKS_ENABLED names it. Any other one-word address is not found.
+  assert.equal((await anon.get("/driver-files")).status, 404);
+  assert.equal((await anon.get("/driver-files/desk")).status, 404);
+  assert.equal((await anon.get("/no-such-page")).status, 404);
+  assert.doesNotMatch(text(await anon.get("/")), /Driver File Desk/);
+  assert.match(text(await anon.get("/")), /Dental and Medical Office Desk/);
+
+  // The public page: the price, what the desk does not do, and which rules were read.
+  const pub = await anon.get("/office-safety");
+  assert.equal(pub.status, 200);
+  assert.match(text(pub), /For dental and medical offices.*beta\s*Dental and Medical Office Desk/);
+  assert.match(text(pub), /Up to 15 staff\s*\$50 a month\s*\$600\s*16 to 50 staff\s*\$120 a month\s*\$1,440/);
+  assert.match(text(pub), /One flat price per office\. No setup fee\./);
+  assert.match(text(pub), /No charge during the beta\./);
+  assert.match(text(pub), /Conduct your bloodborne pathogens session/);
+  assert.match(text(pub), /Rule read December 2026/);
+  assert.match(text(pub), /Our staff have no access to it/);
+  assert.ok(pub.html.includes("https://www.ecfr.gov/current/title-29/section-1910.1030"), "rule link missing");
+  assert.match(text(await anon.get("/tank-inspections")), /Not checked at its source/);
+  // The demand-test page points to the desk while it is switched on.
+  assert.ok((await anon.get("/fuel-tanks")).doc.querySelector('a[href="/tank-inspections"]'), "/fuel-tanks does not link to the Fuel Tank Desk");
+  const asked = await anon.submit(pub, (f) => !!f.querySelector("input[name=email]") && !f.querySelector("input[name=company]"), { email: "office@hilodental.example" });
+  assert.match(text(asked), /Request received/);
+  const robots = await (await anon.request("/robots.txt")).text();
+  assert.match(robots, /Disallow: \/d\//);
+  assert.match(robots, /Disallow: \/t\//);
+
+  // The organization's desk: start it, and record a completion signed by the person the rule names.
+  const deskLink = (await alice.get("/app")).doc.querySelectorAll("a").find((a) => /^\/d\/office-safety\//.test(a.getAttribute("href") ?? ""));
+  assert.ok(deskLink, "desk link missing from the organization page");
+  const deskUrl = deskLink.getAttribute("href");
+  let desk = await alice.get(deskUrl);
+  assert.match(text(desk), /Start this desk/);
+  assert.match(desk.headers.get("cache-control"), /no-store/);
+  desk = await alice.submit(desk, op("enroll"), { timeZone: "Pacific/Honolulu" });
+  assert.match(text(desk), /The organization.*Review and update the Exposure Control Plan.*Not recorded/);
+  const plan = on("complete", "duty", "exposure-plan");
+  assert.match(text(await alice.submit(desk, plan, { date: today, by: "Dr. Mia Tanaka", title: "Dentist", attested: false })), /The signer must confirm the statement/);
+  assert.match(text(await alice.submit(desk, plan, { date: "2999-01-01", by: "Dr. Mia Tanaka", title: "Dentist", attested: true })), /Date completed cannot be in the future/);
+  desk = await alice.submit(desk, plan, { date: today, by: "Dr. Mia Tanaka", title: "Dentist", attested: true, note: "Added the new sterilizer" });
+  assert.match(text(desk), new RegExp(`Last recorded ${today} by Dr\\. Mia Tanaka, Dentist`));
+  assert.match(text(desk), /Review and update the Exposure Control Plan\s*29 CFR 1910\.1030\(c\)\(1\)\(iv\)\s*Due \d{4}-\d{2}-\d{2}\s*Current/);
+  // Identity numbers are refused, not stored.
+  assert.match(text(await alice.submit(desk, on("complete", "duty", "risk-analysis"), { date: today, by: "Alice", note: "SSN 123-45-6789 on file" })), /Social Security number/);
+  // A deadline of the office's own.
+  desk = await alice.submit(desk, op("add_item"), { name: "X-ray machine registration", due: "2999-03-01", months: "24" });
+  assert.match(text(desk), /X-ray machine registration\s*Your own deadline\s*Due 2999-03-01\s*Current/);
+
+  // A person, a written test, and their private link.
+  desk = await alice.submit(desk, op("add"), { name: "Ana Reyes", detail: "Hygienist" });
+  assert.match(text(desk), /Ana Reyes\s*Hygienist\s*Not recorded/);
+  desk = await alice.submit(desk, on("assign_test", "course", "bloodborne-pathogens"), { passMark: "80" });
+  assert.match(text(desk), /Waiting for the test-taker/);
+  desk = await alice.submit(desk, op("create_link"));
+  const link = new URL(desk.doc.querySelector("input[aria-label='Private link']").getAttribute("value"));
+  assert.match(link.pathname, /^\/t\//);
+
+  const ana = new Browser();
+  let mine = await ana.get(link.pathname);
+  assert.equal(mine.status, 200);
+  assert.match(mine.headers.get("cache-control"), /no-store/);
+  assert.match(mine.html, /<meta name="robots" content="noindex, nofollow"/);
+  // The address is the credential: it must never reach another site, and the form must still post.
+  assert.equal(mine.headers.get("referrer-policy"), "same-origin");
+  assert.doesNotMatch(mine.html, /name="referrer"/);
+  assert.ok(!mine.doc.querySelectorAll("a").some((a) => /^https?:/.test(a.getAttribute("href") ?? "")), "a test-taker's page links to another site");
+  assert.match(text(mine), /Ana Reyes.*Tests waiting for you.*Bloodborne pathogens.*10 questions · 80% to pass/);
+  // Her page carries her own tests only: no signer, no duty, no note, no export, and no way into the desk.
+  assert.doesNotMatch(mine.html, /Mia Tanaka|Exposure Control Plan|sterilizer|due-list|X-ray|\/d\/office-safety/);
+  const sheet = await ana.get(mine.doc.querySelectorAll("a").find((a) => /\?test=/.test(a.getAttribute("href") ?? "")).getAttribute("href"));
+  // The desk lists the right answers for the office; the test-taker's page must not hold them anywhere.
+  const source = readFileSync(path.join(root, "src/programs/desks/definitions/office-safety.ts"), "utf8");
+  const bank = new Map([...source.matchAll(/q\("[a-z]+-\d+", ("(?:[^"\\]|\\.)*"), \[("(?:[^"\\]|\\.)*"), .*?\], ("(?:[^"\\]|\\.)*")/g)].map((m) => [JSON.parse(m[1]), { right: JSON.parse(m[2]), why: JSON.parse(m[3]) }]));
+  assert.ok(bank.size >= 22, "starter questions were not read from the definition");
+  assert.doesNotMatch(sheet.html, /"answer"|Correct answer/);
+  const answers = {};
+  sheet.doc.querySelectorAll("fieldset").forEach((f, n) => {
+    const known = bank.get(text({ doc: f.querySelector("p.font-bold") }).trim());
+    assert.ok(known, `question ${n + 1} is not in the starter bank`);
+    assert.ok(!sheet.html.includes(known.why), `the explanation for question ${n + 1} is in the page`);
+    const label = f.querySelectorAll("label").find((l) => text({ doc: l }).trim() === known.right);
+    assert.ok(label, `no matching answer for question ${n + 1}`);
+    answers[`q${n}`] = label.querySelector("input").getAttribute("value");
+  });
+  assert.equal(Object.keys(answers).length, 10);
+  const testForm = (f) => !!f.querySelector("input[name=token]");
+  assert.match(text(await ana.submit(sheet, testForm, { ...answers, statement: false })), /Confirm that you are the person named and answered the questions yourself/);
+  // One wrong answer: the score is worked out on the server, and the missed question is shown only afterward.
+  const first = sheet.doc.querySelector("fieldset");
+  const wrong = first.querySelectorAll("input").map((i) => i.getAttribute("value")).find((v) => v !== answers.q0);
+  mine = await ana.submit(sheet, testForm, { ...answers, q0: wrong, statement: true });
+  assert.match(text(mine), /Bloodborne pathogens\s*Submitted \S+ · 90% \(pass mark 80%\)\s*Passed, waiting to be certified/);
+  assert.match(text(mine), /You answered.*Correct answer/);
+  assert.match(text(mine), /No test is waiting/);
+  // It is submitted once: the same form posted again is refused.
+  assert.match(text(await ana.submit(sheet, testForm, { ...answers, statement: true })), /already submitted/);
+  assert.equal((await ana.get(`${link.pathname}x`)).status, 404);
+  assert.equal((await ana.get("/t/not-a-link")).status, 404);
+
+  // The person the rule names certifies it, and only then does the training count.
+  desk = await alice.get(deskUrl);
+  assert.match(text(desk), /Waiting for you\s*Bloodborne pathogens test passed at 90%, to be certified\s*Ana Reyes/);
+  assert.match(text(await alice.submit(desk, op("certify_test"), { by: "Ana Reyes", title: "Hygienist", date: today, attested: true })), /cannot certify their own/);
+  desk = await alice.submit(desk, op("certify_test"), { by: "Dr. Mia Tanaka", title: "Dentist", date: today, attested: true });
+  assert.match(text(desk), new RegExp(`Last completed ${today}, certified by Dr\\. Mia Tanaka, Dentist`));
+  assert.doesNotMatch(text(desk), /Waiting for you/);
+  assert.match(text(await ana.get(link.pathname)), new RegExp(`Certified on ${today}`));
+
+  const csvFile = await alice.get(`${deskUrl}/due-list.csv`);
+  assert.equal(csvFile.status, 200);
+  assert.match(csvFile.headers.get("content-type"), /text\/csv/);
+  assert.match(csvFile.html, /Organization,Review and update the Exposure Control Plan,29 CFR 1910\.1030\(c\)\(1\)\(iv\),\d{4}-\d{2}-\d{2},Current,/);
+  assert.match(csvFile.html, /Ana Reyes,Bloodborne pathogens,/);
+  assert.doesNotMatch(csvFile.html, /Mia Tanaka|sterilizer/);
+
+  // Turning the link off ends it. Another client and staff get a 404; a signed-out visitor is sent to sign in.
+  desk = await alice.submit(desk, op("revoke_link"));
+  assert.equal((await ana.get(link.pathname)).status, 404);
+  for (const who of [bob, rita]) {
+    assert.equal((await who.get(deskUrl)).status, 404);
+    assert.equal((await who.get(`${deskUrl}/due-list.csv`)).status, 404);
+  }
+  assert.match((await anon.get(deskUrl)).url, /\/login$/);
+  assert.equal((await anon.get(`${deskUrl}/due-list.csv`)).status, 404);
+
+  // A trial desk with no account: a site, a signed walkthrough, a test taken on this device, then saved to an organization.
+  const v = new Browser();
+  const openForm = (f) => !!f.querySelector("select[name=timeZone]");
+  let trial = await v.submit(await v.get("/tank-inspections"), openForm, { company: "Kona Fuel LLC", timeZone: "Pacific/Honolulu" });
+  assert.match(trial.url, /\/tank-inspections\/desk$/);
+  assert.match(text(trial), /Trial desk, no account/);
+  assert.match(trial.headers.get("cache-control"), /no-store/);
+  trial = await v.submit(trial, on("add", "kind", "unit"), { name: "Kailua station", detail: "Palani Rd" });
+  trial = await v.submit(trial, on("complete", "duty", "walk-30"), { date: today, by: "Sam Kealoha", title: "Class B operator", attested: true });
+  assert.match(text(trial), /30-day walkthrough: spill prevention and release detection equipment\s*40 CFR 280\.36\(a\)\(1\)\(i\)\s*Due \d{4}-\d{2}-\d{2}\s*Due in 30 days/);
+  trial = await v.submit(trial, on("add", "kind", "person"), { name: "Lei Cashier" });
+  trial = await v.submit(trial, on("assign_test", "course", "class-c"), { passMark: "80" });
+  assert.match(text(trial), /Save this desk to your organization to give Lei Cashier a private link/);
+  const onDevice = await v.get(trial.doc.querySelectorAll("a").find((a) => /\?take=/.test(a.getAttribute("href") ?? "")).getAttribute("href"));
+  assert.match(text(onDevice), /Class C operator test.*8 questions\. You need 80% to pass/);
+  assert.doesNotMatch(onDevice.html, /Sam Kealoha|Kailua station/);
+  const guesses = Object.fromEntries(onDevice.doc.querySelectorAll("fieldset").map((_, n) => [`q${n}`, "0"]));
+  trial = await v.submit(onDevice, op("submit_test"), { ...guesses, statement: true });
+  assert.match(trial.url, /\/tank-inspections\/desk\?open=/);
+  assert.match((await new Browser().get("/tank-inspections/desk")).url, /\/tank-inspections$/);
+  assert.match(text(await v.get("/tank-inspections/save")), /Create an account to save it/);
+  v.jar.set("ec_session", alice.jar.get("ec_session"));
+  assert.match(text(await v.get("/app")), /Your trial Fuel Tank Desk is not saved yet/);
+  const form = await v.get("/tank-inspections/save");
+  assert.equal(form.doc.querySelector("input[name=newOrganization]").getAttribute("value"), "Kona Fuel LLC");
+  const saved = await v.submit(form, (f) => !!f.querySelector("input[name=newOrganization]"), { organization: "new" });
+  assert.match(saved.url, /\/d\/tank-inspections\/[0-9a-f-]{36}$/);
+  assert.match(text(saved), /Kona Fuel LLC.*Kailua station.*Lei Cashier/);
+  assert.doesNotMatch(text(saved), /Trial desk, no account/);
+  assert.ok(!v.jar.has("ec_trial_tank-inspections"), "trial cookie kept after saving");
+  assert.equal((await bob.get(saved.url)).status, 404);
 }
 
 /** Form 990 and Books read a trial balance with no account, and publish no prices before launch. */
