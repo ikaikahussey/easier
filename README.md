@@ -66,7 +66,7 @@ What the November 2026 pilot needs to run real engagements:
 - **Reviewer credentials.** Reviewers record their credential, number, issuer, PTIN, and EFIN at `/review/profile`. An admin checks them with the issuing body and verifies them at `/admin`; an admin cannot verify their own, and a credential edited after the admin loaded the page cannot be verified without reloading. Approval requires a verified credential that the product accepts (`reviewerCredentials`), and the approval event names the signer. Any change to a credential clears verification.
 - **Reviewer time.** Claiming work in review starts a timer; approving or requesting changes stops it; reviewers can pause and resume, and add minutes for work outside the platform (for example, keying into Tax990). A running timer counts at most 4 hours per session, cannot run while the client has the work, and is stopped and credited when an admin reassigns the engagement. `/admin` shows mean and maximum reviewer hours per form type against the 6-hour gate for a full Form 990.
 - **E-filing record.** Products with `filedWithIrs` continue past delivery: record the 20-character MeF submission ID (filed), then IRS acceptance or rejection with its date. A rejected return can be refiled or reopened.
-- **Invoices.** Admins record the invoice amount, issue date, paid date, and reference per engagement at `/admin`. No payment processor yet.
+- **Invoices.** Admins record the invoice amount, issue date, paid date, and reference per engagement at `/admin`. Engagements are not paid online; one-time offers are (see Online payments).
 - **Labor Pledge accrual.** `/admin` totals the pledge on signed work until a recipient fund is chosen.
 
 **Classification pipeline:** reviewer override → keyword rule → AI (validated against the account type) → catch-all line flagged for review. AI outputs are cached per draft by input hash, so reviewer edits do not trigger new model calls unless an AI input changed. Without `ANTHROPIC_API_KEY`, deterministic fallbacks run and unmatched accounts are routed to the reviewer.
@@ -152,6 +152,27 @@ Like Part 120 it is a program, not a product: no engagement, quote, draft, or re
 - Compliance desks end at "saved": they have a published price but are not billed during the beta, so there is no purchase to count.
 - Compliance desk prices are set per program in `src/programs/index.ts`; `src/programs/pricing.ts` records what they were compared with and the wording shown during the beta.
 - The privacy policy describes this. Counting anything more means changing that text first.
+
+## Online payments
+
+One-time work at a flat price is ordered and paid for at `/pay/{offer}` (`src/core/offers.ts`). The first offer is the Part 135 pilot records review at `/pay/part-135-review`: $299, one time, for up to 10 pilots. The page is not linked from the site and is not indexed; it is the link to send an operator who has said yes.
+
+Payment goes through **Easier Pay**, the payments product of the Easier Stack service (the `mezz` repository), which opens a Stripe-hosted payment page. This site holds no Stripe key and never sees a card.
+
+| Screen | What it does |
+|---|---|
+| `/pay/{offer}` | The offer, its price, and the order form: company, name, work email, headcount. Submitting it opens the payment page |
+| Payment page | Stripe's, opened by Easier Pay. It returns the buyer to the order's page whether they pay or go back |
+| `/pay/order/{token}` | Paid: the receipt and what to send next. Returned but not yet confirmed: a short wait that reloads itself for a minute. Not paid: the order and a button that opens a new payment page |
+| `/admin`, Online payments | Every order, paid or not, with the buyer's contact |
+
+- **Turning it on.** Set `EASIER_URL`, `EASIER_TOKEN` and `EASIER_WEBHOOK_SECRET`, which Easier Pay writes to the host when the project is synced, and set the project's webhook URL in Easier Pay to this site's `/api/easier`. With any of the three missing, `/pay` answers Not found and `/admin` reports Online payments as an open item. Set them for the production environment only: previews share the production database.
+- **How an order becomes paid** (`src/core/services/orders.ts`). Either Easier Pay forwards Stripe's signed event to `/api/easier`, or the order's page asks Easier Pay for the status when the buyer returns, whichever comes first. Both check the amount against the order. The event's signature is verified with `EASIER_WEBHOOK_SECRET`, and events older than five minutes are refused. A repeated event changes nothing.
+- **What is stored.** `orders`: the offer, amount, company, contact name, email, headcount, status, and the payment page's ID. The order's page is found by the hash of the token in its address. The table has no grant to the restricted role. An unpaid order is removed 30 days after it was started.
+- **The redirect.** The Content-Security-Policy's `form-action` names `https://checkout.stripe.com`, because browsers apply it to the redirect that follows a form post. A Stripe account with its own checkout domain needs that domain added in `next.config.ts`.
+- **Adding an offer** means adding an entry to `OFFERS`. Its page, order form, payment, receipt and admin row follow.
+
+**Not built:** refunds (made in Stripe; an order stays paid here), an email to the buyer or to us when an order is paid, sales tax, subscriptions for the compliance desks (Easier Pay supports them; the desks are not billed during the beta), and payment for engagements.
 
 ## Product addresses and trials
 
@@ -239,7 +260,8 @@ npm run check      # typecheck → unit/integration tests → production build �
 - `tests/funnel.test.ts`: visitor counts, what they store, and the funnel from visit to paid invoice.
 - `tests/trials.test.ts`: trial storage and limits, saving a trial to an organization, and the trial balance previews.
 - `tests/launch.test.ts`: launch checks, line availability, and the site terms hash.
-- `scripts/e2e.mjs`: drives the production build through plain HTML forms (no JavaScript) for sign-in, intake, upload, engagement terms, AI draft, reviewer claim, reclassify, credential verification, approve, e-filing record, keying sheet, and invoice, plus cross-tenant 404s. A second phase restarts the server with `SITE_ACCESS=open` and no preparer: the public page, sign-up through email confirmation and terms, closed lines, the readiness panel, and the sign-up throttle.
+- `tests/pay.test.ts`, `tests/orders.test.ts`: the Easier Pay client and event signatures; orders from the form to paid by event or by status check, repeats, wrong amounts, unpaid orders removed, and denial to the restricted role and to non-admins.
+- `scripts/e2e.mjs`: drives the production build through plain HTML forms (no JavaScript) for sign-in, intake, upload, engagement terms, AI draft, reviewer claim, reclassify, credential verification, approve, e-filing record, keying sheet, and invoice, plus cross-tenant 404s. A second phase restarts the server with `SITE_ACCESS=open` and no preparer: the public page, sign-up through email confirmation and terms, closed lines, the readiness panel, and the sign-up throttle. Both phases run against a stand-in for Easier Pay: ordering the records review, leaving and resuming payment, a paid event, a payment found by status check, a forged event, and the admin list; in the second phase Easier Pay is disconnected and `/pay` answers Not found.
 
 ## Deploying (Vercel + Neon)
 
@@ -250,5 +272,5 @@ Previews share the production database, and every build runs the migrations. Nam
 ## Not yet built
 
 - IRS e-file transmission (MeF) and Form 8879-TE e-signature. Approved work produces a review package today. No vendor yet offers a verified API for full 990/990-EZ data; see the e-file options note in the project.
-- Payment processing, multistate charity registration, document (PDF) intake, and automated credential lookups (credentials are verified by an admin).
+- Payment for engagements (one-time offers are paid online; see Online payments), multistate charity registration, document (PDF) intake, and automated credential lookups (credentials are verified by an admin).
 - A column mapping from the keying sheet to Tax990's bulk-import templates; it needs the template files from a Tax990 professional account.

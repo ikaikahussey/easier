@@ -44,7 +44,7 @@ describe("launch readiness", () => {
   it("reports open items without blocking on them", () => {
     const checks = launchChecks(READY, { openLines: ["part-120"], draftDocuments: ["Terms of service"] });
     const open = checks.filter((c) => !c.ok);
-    expect(open.map((c) => c.id)).toEqual(["preparer", "counsel", "pledge-recipient", "ai"]);
+    expect(open.map((c) => c.id)).toEqual(["preparer", "counsel", "pledge-recipient", "payments", "ai"]);
     expect(open.every((c) => !c.blocking)).toBe(true);
     expect(checks.find((c) => c.id === "counsel")!.detail).toMatch(/Terms of service/);
   });
