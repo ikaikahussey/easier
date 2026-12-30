@@ -1,7 +1,7 @@
 import { and, count, eq, gte, inArray, lt, min, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { withSystem, type Tx } from "../db/client";
-import { engagements, events, funnelCounts, organizations, p120Programs, p135Programs, throttleEvents, users, waitlist } from "../db/schema";
+import { deskPrograms, engagements, events, funnelCounts, organizations, p120Programs, p135Programs, throttleEvents, users, waitlist } from "../db/schema";
 import { PRODUCTS } from "@/products";
 import { activePrograms, PROGRAMS } from "@/programs";
 import { FUEL_TANKS } from "@/programs/fuel-tanks/self-check";
@@ -97,6 +97,9 @@ export async function funnelReport(actor: Actor, days: number, now = new Date())
       "part-120": await rows(tx, p120Programs.createdAt, from),
       "part-135": await rows(tx, p135Programs.createdAt, from),
     };
+    // Desks built from a definition share one table, counted by desk.
+    const desks = await tx.select({ slug: deskPrograms.slug, n: count() }).from(deskPrograms).where(gte(deskPrograms.createdAt, from)).groupBy(deskPrograms.slug);
+    for (const d of desks) saved[d.slug] = d.n;
     const programs = activePrograms().map((p): LineFunnel => ({
       slug: p.slug,
       name: p.name,

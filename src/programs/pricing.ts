@@ -20,6 +20,8 @@ export interface ProgramPricing {
   counted: string;
   /** Ascending. A headcount above the last tier is quoted. */
   tiers: PriceTier[];
+  /** What the flat price is per, shown under the table. The FAA desks are priced per certificate. */
+  basis?: string;
 }
 
 /** One year, the period we invoice. */

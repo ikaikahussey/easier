@@ -23,6 +23,7 @@ export const TrialBanner = ({ program, company, view, action }: { program: strin
     <form action={action} className="flex w-full flex-wrap items-end gap-3">
       <input type="hidden" name="op" value="company" />
       <input type="hidden" name="orgId" value={TRIAL_ORG} />
+      <input type="hidden" name="desk" value={program} />
       {view && <input type="hidden" name="view" value={view} />}
       <label className="block w-full sm:w-80">
         <span className="mb-1 block font-medium">Company</span>

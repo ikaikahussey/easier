@@ -36,6 +36,9 @@ const config: NextConfig = {
       { source: "/(app|engagements|review|p120|p135)/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
       { source: "/(part-120|part-135)/:page(desk|save)", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
       { source: "/(part-135/desk/pilots|pilot)/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
+      // Desks built from a definition: an organization's desk, a trial desk, and a test-taker's page.
+      { source: "/(d|t)/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
+      { source: "/:desk/:page(desk|save)", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
     ];
   },
 };

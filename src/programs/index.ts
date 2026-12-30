@@ -1,3 +1,4 @@
+import { deskEnabled, DESKS } from "./desks";
 import { part120Enabled } from "./part-120/service";
 import { part135Enabled } from "./part-135/service";
 import type { ProgramPricing } from "./pricing";
@@ -20,6 +21,8 @@ export interface ProgramDefinition {
   pricing: ProgramPricing;
   href: (orgId: string) => string;
   enabled: () => boolean;
+  /** How an access request from this program's page is filed on the waitlist. Aviation when absent. */
+  waitlist?: "aviation" | "small_business" | "nonprofit";
 }
 
 export const PROGRAMS: ProgramDefinition[] = [
@@ -57,6 +60,21 @@ export const PROGRAMS: ProgramDefinition[] = [
     href: (orgId) => `/p135/${orgId}`,
     enabled: part135Enabled,
   },
+  // Desks built from a definition (src/programs/desks). Each is off unless DESKS_ENABLED names it.
+  ...DESKS.map(
+    (d): ProgramDefinition => ({
+      slug: d.slug,
+      line: "Easier Compliance",
+      name: d.name,
+      tagline: d.tagline,
+      signedBy: d.signedBy,
+      status: "beta",
+      pricing: d.pricing,
+      href: (orgId) => `/d/${d.slug}/${orgId}`,
+      enabled: () => deskEnabled(d.slug),
+      waitlist: d.slug === "charity-registrations" || d.slug === "single-audit" ? "nonprofit" : "small_business",
+    }),
+  ),
 ];
 
 export function getProgram(slug: string): ProgramDefinition {

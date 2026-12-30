@@ -24,7 +24,7 @@ export function PriceCard({ program }: { program: ProgramDefinition }) {
           ))}
         </tbody>
       </table>
-      <p className="mt-3 max-w-[72ch] text-sm">One flat price per FAA certificate. No setup fee.</p>
+      <p className="mt-3 max-w-[72ch] text-sm">{program.pricing.basis ?? "One flat price per FAA certificate. No setup fee."}</p>
       {program.status === "beta" && <p className="mt-2 max-w-[72ch] text-sm font-bold">{BETA_BILLING}</p>}
     </Card>
   );

@@ -33,6 +33,7 @@ src/programs/        ongoing compliance programs (not engagements)
   part-120/          FAA drug and alcohol testing program desk: types, rules, service
   part-135/          pilot checks, training and medical due dates: rules, service
   fuel-tanks/        self-check behind the /fuel-tanks demand test; no desk, not in the registry
+  desks/             desks built from a definition: one engine, one set of pages, one module per desk
 src/products/        form-990, books, and the registry (index.ts)
   form-990/parts/      core-form parts: heading, IV (checklist), V, VI, VII, XI–XII
   form-990/schedules/  one module per IRS schedule (A, B, C, D, E, F, G, I, J, L, M, N, R): intake, computation, rules, worksheet
@@ -137,6 +138,57 @@ Like Part 120 it is a program, not a product: no engagement, quote, draft, or re
 
 **Not built:** terms of use specific to the desk, PRD reporting, uploaded training documents, one pilot profile across employers, reminders by email or text, import from a spreadsheet, and API access for scheduling systems.
 
+## Desks built from a definition
+
+Seventeen more compliance desks run on one engine. Each is a module in `src/programs/desks/definitions/` that lists the duties a rule puts on a business, when each falls due, who has to sign it and the statement they confirm, and the written tests its people take. `rules.ts` works out due dates and builds and scores tests; `service.ts` stores and guards the records; `src/ui/desk.tsx` and `src/ui/desk-taker.tsx` are the only pages. Adding a desk means writing a definition and listing it in `src/programs/desks/index.ts`; `definitionProblems` and `tests/desks.test.ts` check it.
+
+**Every desk is off unless `DESKS_ENABLED` names its slug** (comma-separated, or `all`). Off, its pages answer "not found" and it is absent from the home page, the organization page, the funnel and the launch checks. Merging this code publishes nothing.
+
+| Address | Desk | For | Written tests |
+| --- | --- | --- | --- |
+| `/security-program` | Security Program Desk | Tax preparers and other small financial institutions, 16 CFR part 314 | Security awareness |
+| `/driver-files` | Driver File Desk | Motor carriers, 49 CFR parts 382 and 391 | |
+| `/tank-inspections` | Fuel Tank Desk | Underground tank owners, 40 CFR part 280 | Class C operator |
+| `/injury-log` | Injury Log Desk | Employers who keep the OSHA 300 log, 29 CFR part 1904 | |
+| `/condo-association` | Condo Association Desk | Hawaii condominium associations, HRS chapter 514B | |
+| `/defense-self-assessment` | Defense Supplier Desk | CMMC Level 1 contractors, 32 CFR part 170 | |
+| `/food-safety-plan` | Food Safety Plan Desk | Food facilities, 21 CFR part 117 | Food hygiene and food safety |
+| `/charity-registrations` | Charity Registration Desk | Nonprofits registered to solicit in one state or many | |
+| `/adviser-compliance` | Adviser Compliance Desk | Registered investment advisers, 17 CFR part 275 | |
+| `/telecom-filings` | Telecom Filings Desk | Small carriers and VoIP providers, 47 CFR parts 54 and 64 | Customer information (CPNI) rules |
+| `/office-safety` | Dental and Medical Office Desk | Offices under 29 CFR 1910.1030 and 45 CFR part 164 | Bloodborne pathogens; patient privacy and security |
+| `/certified-payroll` | Certified Payroll Desk | Davis-Bacon contractors, 29 CFR part 5 | |
+| `/rental-tax` | Vacation Rental Tax Desk | Hawaii transient accommodations, HRS chapter 237D | |
+| `/unclaimed-property` | Unclaimed Property Desk | Holders reporting to one state or many | |
+| `/single-audit` | Federal Award Audit Desk | Organizations spending federal awards, 2 CFR part 200 subpart F | |
+| `/water-system` | Small Water System Desk | Community water systems, 40 CFR part 141 subpart O | |
+| `/crew-testing` | Crew Testing Desk | Marine employers, 46 CFR part 16 | |
+
+`/fuel-tanks` is still the demand test and still says the service does not exist. Change that page when `tank-inspections` is switched on.
+
+**What a desk is.** A record and a calendar. The client's own responsible person records that each item was done, when, and who signed; where the rule names a signer, the form shows the statement they confirm and refuses without it. A desk holds no documents and decides nothing. It asks for no Social Security numbers, license numbers, medical details or test results, and refuses text shaped like a Social Security number.
+
+**Schedules** (`Schedule` in `types.ts`): counted from the last completion; a fixed date each year or every second year; several fixed dates a year; a day each month; a time after the fiscal year ends; a date someone else sets, which the user enters and which then repeats; or once. A completion of a fixed-date duty satisfies the open deadline, done early or late, and the next one follows. Where the rule says only "periodically", the desk asks at its own interval and says so (`basis: "default"`).
+
+**What was checked.** Every duty and course carries `checked`: true only when its cited text was read while the definition was written, in December 2026, and the desk and its public page print "Rule read December 2026" or "Not checked at its source" beside each one. Each definition's `reviewed` says the same in a sentence. State rules were mostly not read. **No practitioner or lawyer has reviewed any definition or test question.** Do that before an outside customer relies on one.
+
+**Prices** in the definitions are placeholders carried over from the December 2026 ranking: they were never compared with competitors for six of the desks and have not been approved. Each desk is in beta, so nothing is billed.
+
+**Written tests and the test-taker's page** (`/t/{token}`). A course has starter questions and the organization's own. A test draws from both, prefers questions the person has not been asked, and shuffles each one's choices. The person takes it from a private link with no account, or on the organization's own device; either way the same function, `takerView`, decides what the page is given:
+
+- The person's own name, their employer's name, and their own tests and training. No other person, no unit, no duty, no signer, no note, and not the organization's question list.
+- A waiting test carries its questions without the answer key or the explanations. They are not in the page, so they cannot be read from its source. The answers to missed questions appear only after the one submission.
+- The score is worked out on the server. A test is submitted once, every question must be answered, and the person confirms that they are the one named and answered alone.
+- A passed test counts only when the person the rule names certifies it with their name, title and the course's statement. Nobody certifies their own.
+- The link is signed under a key used for nothing else, names one person, stops after 30 days, is replaced or turned off at will, ends when the person is archived, and reads through row-level security as the member who made it, so it stops if that member leaves. A wrong link is simply not found. Opens and submissions are limited per network address.
+- The page is not indexed and not cached, links to no other site, loads nothing from one, and under the site's `same-origin` referrer policy its address is never sent to one.
+
+The Part 135 pilot link now strips the answer key and explanations from a test in the same way until a check pilot certifies it.
+
+**Data.** `desk_programs` has one row per organization and desk. `desk_records` holds one sealed row per subject (the organization itself, a unit, a person), test, question or own deadline, bound to its desk, kind and id. `desk_log` is append-only. Row-level security admits organization members only; staff have no policy. The restricted role cannot delete records, change the log, or change a program row. The CSV export carries names, items, dates and statuses, never signers or notes, and writes cells that begin like a formula as text.
+
+**Not built:** uploads, reminders by email or text, import from a spreadsheet, terms of use specific to a desk, a timer on tests, proof of who sat a test beyond their own statement and the certifier's, deletion past retention, and any filing with an agency.
+
 ## Funnel: visit to purchase
 
 `/admin` shows, for the last 7, 30, or 90 days, how many people reached each step of each product, from the first visit to a paid invoice (`src/core/services/funnel.ts`).
@@ -161,6 +213,7 @@ Each product's public address is its slug, linked from the home page in both acc
 | --- | --- |
 | `/part-120` | Opens a working desk at `/part-120/desk` |
 | `/part-135` | Opens a working desk at `/part-135/desk` |
+| A desk's slug, such as `/office-safety` | Opens a working desk at `/office-safety/desk`, when `DESKS_ENABLED` names it |
 | `/form-990` | Upload a trial balance: which form applies, the figures by line, the checks |
 | `/books` | Upload a trial balance: the statements and the checks |
 
@@ -236,10 +289,12 @@ npm run check      # typecheck → unit/integration tests → production build �
 - `tests/part120-services.test.ts`: Part 120 lifecycle against real Postgres (PGlite) with RLS, including denial to other tenants and to staff.
 - `tests/part135.test.ts`, `tests/part135-services.test.ts`: Part 135 due dates, grace months, the board and the export; the desk's lifecycle against real Postgres (PGlite) with RLS, including denial to other tenants and to staff.
 - `tests/part135-testing.test.ts`: citation links, building and scoring tests, certification, flight checks, kept due months, medical expiry, the walkthrough, pilot links, and credit for outside training.
+- `tests/desks.test.ts`: every definition is sound and says what was checked; due dates for each kind of schedule; the board and the export; building and scoring tests; what a test-taker's page is given.
+- `tests/desks-services.test.ts`: a desk's lifecycle against real Postgres (PGlite) with RLS: signed completions, own deadlines, written tests, certification, the test-taker's link and every way it stops, trial desks, and denial to other tenants and to staff.
 - `tests/funnel.test.ts`: visitor counts, what they store, and the funnel from visit to paid invoice.
 - `tests/trials.test.ts`: trial storage and limits, saving a trial to an organization, and the trial balance previews.
 - `tests/launch.test.ts`: launch checks, line availability, and the site terms hash.
-- `scripts/e2e.mjs`: drives the production build through plain HTML forms (no JavaScript) for sign-in, intake, upload, engagement terms, AI draft, reviewer claim, reclassify, credential verification, approve, e-filing record, keying sheet, and invoice, plus cross-tenant 404s. A second phase restarts the server with `SITE_ACCESS=open` and no preparer: the public page, sign-up through email confirmation and terms, closed lines, the readiness panel, and the sign-up throttle.
+- `scripts/e2e.mjs`: drives the production build through plain HTML forms (no JavaScript) for sign-in, intake, upload, engagement terms, AI draft, reviewer claim, reclassify, credential verification, approve, e-filing record, keying sheet, and invoice, plus cross-tenant 404s. It also runs two definition-driven desks: a signed completion, a written test taken by private link and certified, the export, a trial desk saved to an organization, and the 404 for a desk that is not switched on. A second phase restarts the server with `SITE_ACCESS=open` and no preparer: the public page, sign-up through email confirmation and terms, closed lines, the readiness panel, and the sign-up throttle.
 
 ## Deploying (Vercel + Neon)
 
