@@ -39,6 +39,9 @@ export function publicBaseUrl(env: Env = process.env): string | undefined {
   return host ? `https://${host}` : undefined;
 }
 
+/** Whether this deployment can take a card payment: all three values Easier Pay writes to the host are set. */
+export const payConfigured = (env: Env = process.env) => has(env.EASIER_URL) && has(env.EASIER_TOKEN) && has(env.EASIER_WEBHOOK_SECRET);
+
 // ── Service lines ────────────────────────────────────────────────────────────
 
 export interface LineStatus {
@@ -158,6 +161,14 @@ export function launchChecks(env: Env = process.env, inputs: LaunchInputs = { op
       false,
       `Contributions go to ${env.PLEDGE_RECIPIENT?.trim()}.`,
       "PLEDGE_RECIPIENT is not set. The public page names no fund.",
+    ),
+    check(
+      "payments",
+      "Online payments",
+      payConfigured(env),
+      false,
+      "Easier Pay is connected. Order pages under /pay are open.",
+      "EASIER_URL, EASIER_TOKEN and EASIER_WEBHOOK_SECRET are not all set. Order pages under /pay answer Not found and nothing can be paid online.",
     ),
     check(
       "ai",

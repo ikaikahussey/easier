@@ -121,6 +121,33 @@ export const waitlist = pgTable("waitlist", {
   createdAt: createdAt(),
 });
 
+/**
+ * Orders for one-time work paid online (src/core/services/orders.ts). The buyer has no account:
+ * the order's page is reached by a token, of which only the hash is stored. No card data is
+ * ever held here; payment happens on Easier Pay's page. System access only.
+ */
+export const orders = pgTable(
+  "orders",
+  {
+    id: id(),
+    tokenHash: text("token_hash").notNull().unique(),
+    /** Slug of the offer (src/core/offers.ts). */
+    offer: text("offer").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    company: text("company").notNull(),
+    contactName: text("contact_name").notNull(),
+    email: text("email").notNull(),
+    /** How many people the work covers, e.g. pilots. */
+    headcount: integer("headcount").notNull(),
+    status: text("status", { enum: ["open", "paid"] }).notNull().default("open"),
+    /** The payment page last opened for this order, then the one that was paid. */
+    checkoutId: text("checkout_id"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("orders_checkout_idx").on(t.checkoutId), index("orders_created_idx").on(t.createdAt)],
+);
+
 export const organizations = pgTable("organizations", {
   id: id(),
   name: text("name").notNull(),

@@ -3,6 +3,7 @@ import { recordInvoiceAction, verifyCredentialAction } from "@/app/actions";
 import { formatUsdCents } from "@/core/money";
 import { formatDuration } from "@/core/review-time";
 import { funnelReport } from "@/core/services/funnel";
+import { listOrders, paymentsOpen } from "@/core/services/orders";
 import { pilotMetrics } from "@/core/services/operations";
 import { listReviewers } from "@/core/services/reviewers";
 import { STATUSES, type Status } from "@/core/workflow";
@@ -20,7 +21,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const actor = await requireAdmin();
   const { error, days: asked } = await searchParams;
   const days = FUNNEL_PERIODS.find((d) => String(d) === asked) ?? 30;
-  const [m, reviewers, funnel, tankRequests] = await Promise.all([pilotMetrics(actor), listReviewers(actor), funnelReport(actor, days), waitlistRequests(actor, "fuel_tanks")]);
+  const [m, reviewers, funnel, tankRequests, orders] = await Promise.all([
+    pilotMetrics(actor),
+    listReviewers(actor),
+    funnelReport(actor, days),
+    waitlistRequests(actor, "fuel_tanks"),
+    listOrders(actor),
+  ]);
+  const paidOrders = orders.filter((o) => o.status === "paid");
   const who = new Map(reviewers.map((r) => [r.id, r.name ?? r.email]));
   const full990 = m.signed.find((s) => s.tier === "Form 990");
   const pledgeAccrued = m.rows.filter((r) => SIGNED.includes(r.status)).reduce((t, r) => t + r.pledgeCents, 0);
@@ -67,6 +75,50 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       </Card>
 
       <FunnelCard report={funnel} days={days} />
+
+      <Card
+        title="Online payments"
+        aside={paymentsOpen() ? `${paidOrders.length} paid, ${formatUsdCents(paidOrders.reduce((t, o) => t + o.amountCents, 0))}` : "Not connected"}
+      >
+        {!paymentsOpen() && <p className="mb-3 text-sm">Easier Pay is not connected, so the order pages under /pay answer Not found. See Online payments under Launch readiness.</p>}
+        {orders.length ? (
+          <div className="overflow-x-auto">
+            <table className="data-table w-full text-sm">
+              <thead>
+                <tr className="text-left">
+                  <th>Started</th>
+                  <th>Order</th>
+                  <th>For</th>
+                  <th>Company</th>
+                  <th>Contact</th>
+                  <th className="text-right">Amount</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orders.map((o) => (
+                  <tr key={o.id}>
+                    <td className="tabular-nums">{o.createdAt.toISOString().slice(0, 10)}</td>
+                    <td className="font-mono">{o.reference}</td>
+                    <td>
+                      {o.offer.name}, {o.headcount} {o.offer.counted}
+                    </td>
+                    <td className="font-bold">{o.company}</td>
+                    <td>
+                      {o.contactName}, <a href={`mailto:${o.email}`}>{o.email}</a>
+                    </td>
+                    <td className="text-right tabular-nums">{formatUsdCents(o.amountCents)}</td>
+                    <td className={o.status === "paid" ? "font-bold text-ok" : "text-warn"}>{o.paidAt ? `Paid ${o.paidAt.toISOString().slice(0, 10)}` : "Not paid"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-muted">No orders yet.</p>
+        )}
+        <p className="mt-3 max-w-[72ch] text-xs text-muted">Orders started at /pay. An order that is not paid is removed after 30 days. Refunds are made in Stripe and do not show here.</p>
+      </Card>
 
       <Card title="Fuel tank requests" aside={`${tankRequests.length} so far`}>
         {tankRequests.length ? (
