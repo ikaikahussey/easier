@@ -10,7 +10,7 @@ import { companyName, createTrial, discardTrial, isTrial, readTrial, updateTrial
 import { todayIn } from "@/programs/part-120/rules";
 import { TIME_ZONES } from "@/programs/part-120/types";
 import { findDesk } from "./index";
-import { addDays, buildQuestions, completed, dueCsv, dutiesFor, openTest, orgOf, scoreOf, takersOf, takerView, unitsArePeople, type TakerView } from "./rules";
+import { addDays, buildQuestions, completed, dueCsv, dutiesFor, openTest, orgOf, scoreOf, scheduleOf, takersOf, takerView, unitsArePeople, type Counts, type TakerView } from "./rules";
 import {
   LIMITS,
   type Completion,
@@ -316,6 +316,10 @@ export interface CompletionInput {
   /** The box confirming the duty's statement. */
   attested?: boolean;
   note?: string;
+  /** Which deadline it counts for: "" to decide from the date, "open" or "earlier". */
+  counts?: string;
+  /** The new due date, for a duty whose date someone else sets (a renewed license's new expiry). */
+  next?: string;
 }
 
 /** Record that a duty was done, by whom, and their confirmation of the duty's statement where it has one. */
@@ -332,8 +336,12 @@ export async function recordCompletion(actor: DeskUser, slug: string, orgId: str
     const title = duty.attest ? text(input.title, "Signer's title", 80) : clean(input.title, "Title", 80);
     if (duty.attest && !input.attested) fail("The signer must confirm the statement");
     const note = clean(input.note, "Note", 500);
+    const counts: Counts = input.counts === "open" || input.counts === "earlier" ? input.counts : "auto";
+    const schedule = scheduleOf(duty, record);
+    const next = schedule.kind === "cycle" && (input.next ?? "").trim() ? dateOf(input.next, "New due date") : undefined;
+    if (next && next <= date) fail("The new due date must be after the date completed");
     const completion: Completion = { date, by, ...(title && { title }), ...(duty.attest && { attested: true as const }), ...(note && { note }) };
-    await c.save("subject", { ...subject, duties: { ...subject.duties, [duty.key]: completed(duty, record, subject.addedOn, completion, fiscalYearEnd(c)) } });
+    await c.save("subject", { ...subject, duties: { ...subject.duties, [duty.key]: completed(duty, record, subject.addedOn, completion, fiscalYearEnd(c), counts, next) } });
     await c.log("completion_recorded", { subject: subjectId, duty: duty.key, date });
   });
 }
@@ -343,7 +351,7 @@ export async function setDue(actor: DeskUser, slug: string, orgId: string, subje
   await run(actor, slug, orgId, now, async (c) => {
     const subject = activeIn(c, subjectId);
     const duty = dutyIn(c, subject, input.duty);
-    const { due: _was, ...record } = subject.duties[duty.key] ?? { history: [] };
+    const { due: _was, day: _day, ...record } = subject.duties[duty.key] ?? { history: [] };
     const due = (input.due ?? "").trim() ? dateOf(input.due, "Due date") : undefined;
     await c.save("subject", { ...subject, duties: { ...subject.duties, [duty.key]: due ? { ...record, due } : record } });
     await c.log("due_set", { subject: subjectId, duty: duty.key, due });
@@ -399,9 +407,15 @@ export async function archiveItem(actor: DeskUser, slug: string, orgId: string, 
 
 // ── Training and written tests ───────────────────────────────────────────────
 
+/** Two entries of one name: letter case, spacing, periods and commas do not make a different person. */
+const sameName = (a: string, b: string) => {
+  const plain = (v: string) => v.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return plain(a) === plain(b);
+};
+
 function signerOf(input: { by?: string; title?: string; attested?: boolean }, subject: Subject, what: string): Signer {
   const signer: Signer = { name: text(input.by, `${what}'s name`, 80), title: text(input.title, `${what}'s title`, 80) };
-  if (signer.name.toLowerCase() === subject.name.toLowerCase()) fail("A person cannot certify their own training or test");
+  if (sameName(signer.name, subject.name)) fail("A person cannot certify their own training or test");
   if (!input.attested) fail("The signer must confirm the statement");
   return signer;
 }

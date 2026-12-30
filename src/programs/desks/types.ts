@@ -121,6 +121,8 @@ export interface DutyRecord {
   history: Completion[];
   /** A due date entered by the user. It replaces the computed one until the next completion. */
   due?: IsoDate;
+  /** The day of the month a repeating entered date falls on, so that the 31st does not slide to the 28th. */
+  day?: number;
   /** Why it does not apply. */
   na?: string;
   choice?: string;

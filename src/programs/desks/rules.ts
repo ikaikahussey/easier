@@ -53,6 +53,18 @@ export function addMonths(d: IsoDate, n: number): IsoDate {
 
 const daysBetween = (a: IsoDate, b: IsoDate) => Math.round((must(b).getTime() - must(a).getTime()) / 86_400_000);
 
+/**
+ * `n` months after `d`, on day `day` of that month (its last day when it is shorter). A deadline on
+ * the 31st stays on the 31st after passing through February, instead of sliding to the 28th for good.
+ */
+export function addMonthsOn(d: IsoDate, n: number, day: number): IsoDate {
+  const at = must(d);
+  return ymd(at.getUTCFullYear(), at.getUTCMonth() + n, day);
+}
+const dayOf = (d: IsoDate) => must(d).getUTCDate();
+/** The day halfway between two dates. */
+const midpoint = (a: IsoDate, b: IsoDate): IsoDate => addDays(a, Math.floor(daysBetween(a, b) / 2));
+
 /** Whether a schedule falls on dates fixed by the calendar, as opposed to counting from the last completion. */
 export const isFixed = (s: Schedule) => s.kind === "yearly" || s.kind === "dates" || s.kind === "monthly" || s.kind === "after-year-end";
 
@@ -106,6 +118,11 @@ export interface Standing {
   /** Days from today to the due date; negative once past. */
   days?: number;
   last?: Completion;
+  /**
+   * The deadline that passed before this file was opened, while nothing is recorded for the duty.
+   * The desk cannot know whether it was met, so it says so instead of showing only next year's date.
+   */
+  prior?: IsoDate;
 }
 
 /** The schedule a unit is on for a duty: the one it chose, or the duty's own. */
@@ -138,32 +155,70 @@ export function standing(duty: Duty, record: DutyRecord | undefined, addedOn: Is
   const schedule = scheduleOf(duty, record);
   const last = record?.history.at(-1);
   const due = record?.due ?? scheduledDue(schedule, record, addedOn, fiscalYearEnd);
-  return standingOf(due, last, today, last && (schedule.kind === "once" || (schedule.kind === "cycle" && schedule.months === 0)) ? "done" : "none");
+  const st = standingOf(due, last, today, last && (schedule.kind === "once" || (schedule.kind === "cycle" && schedule.months === 0)) ? "done" : "none");
+  const prior = !last && !record?.due && due && isFixed(schedule) ? previousOccurrence(schedule, due, fiscalYearEnd) : undefined;
+  return prior ? { ...st, prior } : st;
+}
+
+/** Which deadline a completion counts for: decided from its date, or said by the person recording it. */
+export type Counts = "auto" | "open" | "earlier";
+
+/**
+ * Whether a completion dated `date` counts for the open deadline `open`, whose previous deadline was
+ * `before`. A date after the open deadline is late for it. A date before it counts when it is nearer
+ * to the open deadline than to the previous one: a filing made two days after last year's deadline
+ * is last year's filing, late, and must not make this year's deadline disappear. Monthly deadlines
+ * are the exception, because a monthly return is filed in the weeks after the previous one fell due.
+ */
+function countsForOpen(schedule: Schedule, date: IsoDate, open: IsoDate, before: IsoDate | undefined): boolean {
+  if (!before || date >= open) return true;
+  if (date <= before) return false;
+  return schedule.kind === "monthly" || date > midpoint(before, open);
 }
 
 /**
- * A duty's record after it is completed on `date`. A completion of a fixed-date duty satisfies the
- * open deadline when it falls after the deadline before it; an older one is kept as history only.
- * A date the user entered is used up: a repeating one moves on by its cycle, any other is cleared.
+ * A duty's record after it is completed on `date`.
+ *
+ * A completion of a duty with deadlines (fixed dates, or a date the user entered that repeats) either
+ * satisfies the open deadline or is kept as history only. `counts` says which: "open", "earlier", or
+ * "auto" to decide from the date (see countsForOpen). Only a completion that satisfies the open
+ * deadline moves the due date on, so entering last year's late filing, or the same filing twice,
+ * cannot hide a deadline.
+ *
+ * `next` is the new date for a duty whose date someone else sets (a renewed license's new expiry).
  */
-export function completed(duty: Duty, record: DutyRecord | undefined, addedOn: IsoDate, completion: Completion, fiscalYearEnd = 12): DutyRecord {
+export function completed(duty: Duty, record: DutyRecord | undefined, addedOn: IsoDate, completion: Completion, fiscalYearEnd = 12, counts: Counts = "auto", next?: IsoDate): DutyRecord {
   const schedule = scheduleOf(duty, record);
   const latest = !record?.history.length || completion.date >= record.history.at(-1)!.date;
   let entry = completion;
   let due = record?.due;
-  if (latest) {
-    if (isFixed(schedule)) {
-      const open = scheduledDue(schedule, record, addedOn, fiscalYearEnd);
-      const before = open && previousOccurrence(schedule, open, fiscalYearEnd);
-      if (open && (!before || completion.date > before)) entry = { ...completion, covers: open };
-      due = undefined;
-    } else if (schedule.kind === "cycle") {
+  let day = record?.day;
+  if (isFixed(schedule)) {
+    const open = scheduledDue(schedule, record, addedOn, fiscalYearEnd);
+    const before = open && previousOccurrence(schedule, open, fiscalYearEnd);
+    const hit = open && (counts === "open" || (counts === "auto" && latest && countsForOpen(schedule, completion.date, open, before)));
+    if (hit) entry = { ...completion, covers: open };
+    if (hit || latest) due = undefined;
+  } else if (schedule.kind === "cycle") {
+    if (next) {
+      // The person entered the new date themselves: it is the next deadline, whatever the cycle says.
       if (due) entry = { ...completion, covers: due };
-      due = due && schedule.months > 0 ? addMonths(due, schedule.months) : undefined;
-    } else due = undefined;
-  }
+      due = next;
+      day = dayOf(next);
+    } else if (due) {
+      const anchor = day ?? dayOf(due);
+      const before = schedule.months > 0 ? addMonthsOn(due, -schedule.months, anchor) : undefined;
+      const hit = counts === "open" || (counts === "auto" && countsForOpen(schedule, completion.date, due, before));
+      if (hit) {
+        entry = { ...completion, covers: due };
+        due = schedule.months > 0 ? addMonthsOn(due, schedule.months, anchor) : undefined;
+        day = due ? anchor : undefined;
+      }
+    }
+  } else if (latest) due = undefined;
   const history = [...(record?.history ?? []), entry].sort((a, b) => a.date.localeCompare(b.date));
-  return { ...record, history, due };
+  const { day: _was, ...rest } = record ?? {};
+  return { ...rest, history, due, ...(due && day !== undefined && { day }) };
 }
 
 /** Where a person's training in a course stands. */
@@ -268,11 +323,18 @@ const csvCell = (v: string) => {
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
-/** Every item with a due date, earliest first. Names and dates only: no notes and no signers. */
+/** Whether a row belongs on the due list: it has a date, or nothing is recorded for it yet. */
+export const onDueList = (r: Row) => !!r.standing.due || r.standing.status === "none";
+
+/**
+ * Every item with a due date, earliest first, then every item with nothing recorded yet (no date).
+ * An item nobody has recorded is the one most likely to be missed, so it is never left off.
+ * Names and dates only: no notes and no signers.
+ */
 export function dueCsv(def: DeskDefinition, s: State, today: IsoDate): string {
   const lines = board(def, s, today)
-    .rows.filter((r) => r.standing.due)
-    .map((r) => [r.subject.kind === "org" ? "Organization" : r.subject.name, r.name, r.cite, r.standing.due!, STATUS_LABEL[r.standing.status], r.standing.last?.date ?? ""].map(csvCell).join(","));
+    .rows.filter(onDueList)
+    .map((r) => [r.subject.kind === "org" ? "Organization" : r.subject.name, r.name, r.cite, r.standing.due ?? "", STATUS_LABEL[r.standing.status], r.standing.last?.date ?? ""].map(csvCell).join(","));
   return ["For,Item,Rule,Due,Status,Last done", ...lines].join("\r\n") + "\r\n";
 }
 

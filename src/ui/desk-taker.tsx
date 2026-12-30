@@ -103,7 +103,7 @@ export function TakerPage({ view, here, action, hidden, query, back }: Props) {
                     {t.count} questions · {t.passMark}% to pass · assigned {t.assignedOn}
                   </span>
                 </span>
-                <Link href={`${here}${here.includes("?") ? "&" : "?"}test=${t.id}`} className={buttonClass("primary")}>
+                <Link href={back ? `${here.split("?")[0]}?take=${t.id}` : `${here}?test=${t.id}`} className={buttonClass("primary")}>
                   Start the test: {t.courseName}
                 </Link>
               </li>
