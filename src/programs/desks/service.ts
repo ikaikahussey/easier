@@ -340,6 +340,7 @@ export async function recordCompletion(actor: DeskUser, slug: string, orgId: str
     const schedule = scheduleOf(duty, record);
     const next = schedule.kind === "cycle" && (input.next ?? "").trim() ? dateOf(input.next, "New due date") : undefined;
     if (next && next <= date) fail("The new due date must be after the date completed");
+    if (duty.renews && record?.due && !next) fail("Enter the new expiry date. A renewal recorded without one would take the expiry off the list");
     const completion: Completion = { date, by, ...(title && { title }), ...(duty.attest && { attested: true as const }), ...(note && { note }) };
     await c.save("subject", { ...subject, duties: { ...subject.duties, [duty.key]: completed(duty, record, subject.addedOn, completion, fiscalYearEnd(c), counts, next) } });
     await c.log("completion_recorded", { subject: subjectId, duty: duty.key, date });
@@ -409,7 +410,7 @@ export async function archiveItem(actor: DeskUser, slug: string, orgId: string, 
 
 /** Two entries of one name: letter case, spacing, periods and commas do not make a different person. */
 const sameName = (a: string, b: string) => {
-  const plain = (v: string) => v.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const plain = (v: string) => v.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
   return plain(a) === plain(b);
 };
 

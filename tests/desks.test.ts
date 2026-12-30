@@ -171,8 +171,8 @@ describe("which deadline a completion counts for (found by the beta testers)", (
     const late = completed(d, undefined, TODAY, done("2026-03-02"));
     expect(late.history[0]!.covers).toBeUndefined();
     expect(standing(d, late, TODAY, TODAY)).toMatchObject({ status: "upcoming", due: "2027-03-01" });
-    // Filed in the months before the open deadline, it counts for it.
-    expect(completed(d, undefined, TODAY, done("2026-12-29")).history[0]!.covers).toBe("2027-03-01");
+    // Filed in the deadline's own year, before it, it counts for it.
+    expect(completed(d, undefined, TODAY, done("2027-01-15")).history[0]!.covers).toBe("2027-03-01");
   });
   it("does not skip a period when the same completion is entered twice", () => {
     const once = completed(d, undefined, TODAY, done("2027-02-10"));
@@ -190,6 +190,33 @@ describe("which deadline a completion counts for (found by the beta testers)", (
     const m = duty({ key: "m", name: "Monthly return", cite: "Rule", schedule: { kind: "monthly", day: 20 }, who: "Someone" });
     const filed = completed(m, undefined, "2027-01-02", done("2027-01-04"));
     expect(filed.history[0]!.covers).toBe("2027-01-20");
+  });
+  it("does not count a report made before its period ended (found in the second test round)", () => {
+    // A yearly report due February 1 covers the calendar year before: one dated December 30 is not next year's.
+    const feb = D(yearly(2, 1));
+    expect(completed(feb, undefined, TODAY, done("2026-12-30")).history[0]!.covers).toBeUndefined();
+    expect(completed(feb, undefined, TODAY, done("2027-01-02")).history[0]!.covers).toBe("2027-02-01");
+    // A December deadline does not open in January: a renewal dated March is not this cycle's.
+    const dec = D(yearly(12, 31, "even"));
+    expect(completed(dec, undefined, "2026-01-05", done("2026-03-01")).history[0]!.covers).toBeUndefined();
+    expect(completed(dec, undefined, "2026-01-05", done("2026-10-15")).history[0]!.covers).toBe("2026-12-31");
+    // Counted from the fiscal year end: last year's return filed on extension is not this year's.
+    const f990 = D(afterYearEnd(5, 15));
+    const filed = completed(f990, undefined, TODAY, done("2026-11-16"));
+    expect(filed.history[0]!.covers).toBeUndefined();
+    expect(standing(f990, filed, TODAY, TODAY)).toMatchObject({ due: "2027-05-15" });
+    expect(completed(f990, undefined, TODAY, done("2027-02-01")).history[0]!.covers).toBe("2027-05-15");
+    // With a March year end, the year the 2027 deadline reports on has not ended in December.
+    expect(completed(D(daysAfterYearEnd(90)), undefined, TODAY, done("2026-12-30"), 3).history[0]!.covers).toBeUndefined();
+    // A monthly return for November, filed late on December 28, is not December's return.
+    const m = duty({ key: "m", name: "Monthly return", cite: "Rule", schedule: { kind: "monthly", day: 20 }, who: "Someone" });
+    expect(completed(m, undefined, "2026-12-30", done("2026-12-28")).history[0]!.covers).toBeUndefined();
+  });
+  it("does not call a duty Current when a deadline passed before the desk was opened and nothing is recorded", () => {
+    const d2 = D(yearly(12, 29));
+    expect(standing(d2, undefined, TODAY, TODAY)).toMatchObject({ status: "none", due: "2027-12-29", prior: "2026-12-29" });
+    // Closer deadlines keep their more urgent status.
+    expect(standing(d, undefined, TODAY, TODAY)).toMatchObject({ status: "upcoming", prior: "2026-03-01" });
   });
   it("says so when a deadline passed before the desk was opened and nothing is recorded", () => {
     expect(standing(d, undefined, TODAY, TODAY).prior).toBe("2026-03-01");

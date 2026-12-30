@@ -225,7 +225,7 @@ describe("written tests and the test-taker's link", () => {
     expect((await the(ana)).training["bloodborne-pathogens"]).toBeUndefined();
     await expect(certifyTest(dana, SLUG, org, anas, { by: "Ana Reyes", title: "Hygienist", attested: true, date: "2026-12-30" }, NOW)).rejects.toThrow(/cannot certify their own/);
     // Found by the beta testers: capitals, extra spaces or a period got past the check.
-    for (const by of ["ANA REYES", "Ana  Reyes", "ana reyes.", " Ana Reyes "]) await expect(certifyTest(dana, SLUG, org, anas, { by, title: "Hygienist", attested: true, date: "2026-12-30" }, NOW)).rejects.toThrow(/cannot certify their own/);
+    for (const by of ["ANA REYES", "Ana  Reyes", "ana reyes.", " Ana Reyes ", "A n a R e y e s", "A.n.a R,e,y,e,s"]) await expect(certifyTest(dana, SLUG, org, anas, { by, title: "Hygienist", attested: true, date: "2026-12-30" }, NOW)).rejects.toThrow(/cannot certify their own/);
     await expect(certifyTest(dana, SLUG, org, anas, { by: "Dr. Mia Tanaka", title: "Dentist", date: "2026-12-30" }, NOW)).rejects.toThrow(/must confirm the statement/);
     await expect(certifyTest(dana, SLUG, org, anas, { ...sign, date: "2026-12-29" }, NOW)).rejects.toThrow(/before the test was submitted/);
     await certifyTest(dana, SLUG, org, anas, { ...sign, date: "2026-12-30" }, NOW);

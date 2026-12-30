@@ -156,8 +156,14 @@ export async function DeskPage({ def, user, actor, orgId, base, query }: { def: 
         <p className="mb-2 max-w-[90ch] text-muted">
           {scheduleText(schedule)}
           {duty.basis === "default" && schedule.kind !== "cycle" && " (this desk's interval; the rule sets none)"}. Done or signed by {lowerFirst(duty.who)}.{duty.note && ` ${duty.note}`}
-          {st.last && ` Last recorded ${st.last.date} by ${st.last.by}${st.last.title ? `, ${st.last.title}` : ""}.`}
+          {st.last && ` Last recorded ${st.last.date} by ${st.last.by}${st.last.title ? `, ${st.last.title}` : ""}.${st.last.note ? ` Note: ${st.last.note}` : ""}`}
         </p>
+        {st.last && st.due && !st.last.covers && (isFixed(schedule) || schedule.kind === "cycle") && (
+          <p className="mb-2 max-w-[90ch]">
+            The completion dated {st.last.date} is kept as history only: by its date it did not count for the {st.due} deadline, which stays open. If it was for that deadline, record it again
+            and choose it under "Counts for".
+          </p>
+        )}
         {st.prior && (
           <p className="mb-2 max-w-[90ch]">
             The deadline of {st.prior} passed before this desk was opened, and nothing is recorded for it. If it was met, record it below with the date it was done. It is kept as history and the{" "}
@@ -204,8 +210,8 @@ export async function DeskPage({ def, user, actor, orgId, base, query }: { def: 
               </Label>
             )}
             {schedule.kind === "cycle" && st.due && (
-              <Label text="New due date, if it was set for you">
-                <input type="date" name="next" className={inputClass} />
+              <Label text={duty.renews ? "New expiry date *" : "New due date, if it was set for you"}>
+                <input type="date" name="next" required={!!duty.renews} className={inputClass} />
               </Label>
             )}
             {duty.attest && (

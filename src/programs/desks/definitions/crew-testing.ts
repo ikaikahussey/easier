@@ -19,7 +19,7 @@ export const crewTesting: DeskDefinition = {
   unit: { singular: "crewmember", plural: "crewmembers", person: true, detail: "Vessel (optional)" },
   duties: [
     unchecked({ key: "pre-employment", scope: "unit", name: "Pre-employment drug test on file", cite: "46 CFR 16.210", schedule: once, who: "The marine employer", note: "From general knowledge. The section was not read." }),
-    unchecked({ key: "credential", scope: "unit", name: "Coast Guard credential expiry", cite: "The crewmember's credential", schedule: cycle(60), who: "The crewmember", note: "Enter the date printed on the credential." }),
+    unchecked({ key: "credential", renews: true, scope: "unit", name: "Coast Guard credential expiry", cite: "The crewmember's credential", schedule: cycle(60), who: "The crewmember", note: "Enter the date printed on the credential." }),
     duty({
       key: "random",
       name: "Random drug tests for the year: at least 50 percent of covered crewmembers",

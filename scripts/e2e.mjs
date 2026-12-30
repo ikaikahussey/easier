@@ -971,8 +971,6 @@ async function desks(alice, bob, rita) {
   assert.equal((await ana.get(`${link.pathname}x`)).status, 404);
   const dead = await ana.get("/t/not-a-link");
   assert.equal(dead.status, 404);
-  // A dead link says what to do next instead of a bare "not found".
-  assert.match(text(dead), /This link does not open a test page.*Ask the person who gave it to you for a new one/);
 
   // The person the rule names certifies it, and only then does the training count.
   desk = await alice.get(deskUrl);

@@ -157,7 +157,8 @@ export function standing(duty: Duty, record: DutyRecord | undefined, addedOn: Is
   const due = record?.due ?? scheduledDue(schedule, record, addedOn, fiscalYearEnd);
   const st = standingOf(due, last, today, last && (schedule.kind === "once" || (schedule.kind === "cycle" && schedule.months === 0)) ? "done" : "none");
   const prior = !last && !record?.due && due && isFixed(schedule) ? previousOccurrence(schedule, due, fiscalYearEnd) : undefined;
-  return prior ? { ...st, prior } : st;
+  // With a deadline already behind it and nothing on record, "Current" would claim more than the desk knows.
+  return prior ? { ...st, prior, status: st.status === "current" ? "none" : st.status } : st;
 }
 
 /** Which deadline a completion counts for: decided from its date, or said by the person recording it. */
@@ -170,10 +171,34 @@ export type Counts = "auto" | "open" | "earlier";
  * is last year's filing, late, and must not make this year's deadline disappear. Monthly deadlines
  * are the exception, because a monthly return is filed in the weeks after the previous one fell due.
  */
-function countsForOpen(schedule: Schedule, date: IsoDate, open: IsoDate, before: IsoDate | undefined): boolean {
+function countsForOpen(schedule: Schedule, date: IsoDate, open: IsoDate, before: IsoDate | undefined, fiscalYearEnd = 12): boolean {
   if (!before || date >= open) return true;
   if (date <= before) return false;
-  return schedule.kind === "monthly" || date > midpoint(before, open);
+  return date >= opensOn(schedule, open, before, fiscalYearEnd);
+}
+
+/**
+ * The first day a completion can count for the deadline `open`. A report on a period cannot be made
+ * before the period ends, so a date before that is an earlier deadline's completion, entered late:
+ *   - a monthly return reports on the month before its deadline's month, so it opens on the 1st;
+ *   - a deadline counted from the fiscal year end opens the day after that year ends;
+ *   - a fixed date each year opens on January 1 of its year, or six months before it when that is
+ *     later (a December deadline does not open in January);
+ *   - a date someone else sets opens halfway from the one before, or the day after it for cycles
+ *     shorter than three months.
+ * The person recording a completion can overrule this with "Counts for".
+ */
+export function opensOn(schedule: Schedule, open: IsoDate, before: IsoDate, fiscalYearEnd = 12): IsoDate {
+  const year = must(open).getUTCFullYear();
+  if (schedule.kind === "monthly") return ymd(year, must(open).getUTCMonth(), 1);
+  if (schedule.kind === "after-year-end") {
+    const end = [year - 1, year].map((y) => ymd(y, fiscalYearEnd - 1, "last")).findLast((d) => d < open);
+    return end ? addDays(end, 1) : addDays(before, 1);
+  }
+  if (schedule.kind === "cycle") return schedule.months >= 3 ? addDays(midpoint(before, open), 1) : addDays(before, 1);
+  const half = addDays(addMonths(open, -6), 1);
+  const january = ymd(year, 0, 1);
+  return half > january ? half : january;
 }
 
 /**
@@ -196,7 +221,7 @@ export function completed(duty: Duty, record: DutyRecord | undefined, addedOn: I
   if (isFixed(schedule)) {
     const open = scheduledDue(schedule, record, addedOn, fiscalYearEnd);
     const before = open && previousOccurrence(schedule, open, fiscalYearEnd);
-    const hit = open && (counts === "open" || (counts === "auto" && latest && countsForOpen(schedule, completion.date, open, before)));
+    const hit = open && (counts === "open" || (counts === "auto" && latest && countsForOpen(schedule, completion.date, open, before, fiscalYearEnd)));
     if (hit) entry = { ...completion, covers: open };
     if (hit || latest) due = undefined;
   } else if (schedule.kind === "cycle") {

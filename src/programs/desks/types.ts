@@ -49,6 +49,8 @@ export interface Duty {
   who: string;
   /** The statement the signer confirms. Present where the rule names a person who signs or certifies. */
   attest?: string;
+  /** The date is an expiry (a license, a credential): recording it means it was renewed, so the new date is asked for. */
+  renews?: true;
   note?: string;
 }
 
