@@ -35,7 +35,7 @@ export const driverFiles: DeskDefinition = {
     }),
     duty({ key: "medical", scope: "unit", name: "Medical examiner's certificate", cite: "49 CFR 391.45", url: ecfr(49, "391.45"), schedule: every(24), who: "The driver, with a certified medical examiner", note: "24 months at most. Enter the certificate's own date if the examiner set a shorter one." }),
     duty({ key: "clearinghouse", scope: "unit", name: "Yearly Clearinghouse query", cite: "49 CFR 382.701(b)", url: ecfr(49, "382.701"), schedule: every(12), who: "The carrier, or the consortium it has authorized", note: "CDL drivers only. Keep the record of each query three years." }),
-    unchecked({ key: "license", scope: "unit", name: "Driver's license expiry", cite: "State licensing law", schedule: cycle(0), who: "The driver", note: "Enter the date printed on the license." }),
+    unchecked({ key: "license", renews: true, scope: "unit", name: "Driver's license expiry", cite: "State licensing law", schedule: cycle(0), who: "The driver", note: "Enter the date printed on the license." }),
     duty({
       key: "random",
       name: "Random tests for the year: drugs at 50 percent and alcohol at 10 percent of driver positions",

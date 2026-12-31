@@ -969,7 +969,8 @@ async function desks(alice, bob, rita) {
   // It is submitted once: the same form posted again is refused.
   assert.match(text(await ana.submit(sheet, testForm, { ...answers, statement: true })), /already submitted/);
   assert.equal((await ana.get(`${link.pathname}x`)).status, 404);
-  assert.equal((await ana.get("/t/not-a-link")).status, 404);
+  const dead = await ana.get("/t/not-a-link");
+  assert.equal(dead.status, 404);
 
   // The person the rule names certifies it, and only then does the training count.
   desk = await alice.get(deskUrl);
@@ -1015,7 +1016,13 @@ async function desks(alice, bob, rita) {
   assert.doesNotMatch(onDevice.html, /Sam Kealoha|Kailua station/);
   const guesses = Object.fromEntries(onDevice.doc.querySelectorAll("fieldset").map((_, n) => [`q${n}`, "0"]));
   trial = await v.submit(onDevice, op("submit_test"), { ...guesses, statement: true });
-  assert.match(trial.url, /\/tank-inspections\/desk\?open=/);
+  // The test-taker lands on their own result, with what they missed, and not on the desk.
+  assert.match(trial.url, /\/tank-inspections\/desk\?take=/);
+  assert.match(text(trial), /You answered.*Correct answer/);
+  assert.doesNotMatch(trial.html, /Sam Kealoha|Kailua station/);
+  // Nothing recorded yet is on the due list too, without a date.
+  const board = await v.get("/tank-inspections/desk");
+  assert.match(text(board), /Due next.*No date yet\s*Not recorded/);
   assert.match((await new Browser().get("/tank-inspections/desk")).url, /\/tank-inspections$/);
   assert.match(text(await v.get("/tank-inspections/save")), /Create an account to save it/);
   v.jar.set("ec_session", alice.jar.get("ec_session"));

@@ -105,7 +105,7 @@ export async function deskAction(fd: FormData) {
         await setFiscalYearEnd(user, slug, orgId, { month: whole(s("month")) });
         break;
       case "complete":
-        await recordCompletion(user, slug, orgId, id, { duty: s("duty"), date: s("date"), ...signed(), note: s("note") });
+        await recordCompletion(user, slug, orgId, id, { duty: s("duty"), date: s("date"), ...signed(), note: s("note"), counts: s("counts"), next: s("next") });
         break;
       case "due":
         await setDue(user, slug, orgId, id, { duty: s("duty"), due: s("due") });
@@ -167,7 +167,8 @@ export async function deskAction(fd: FormData) {
     redirect(`${op === "submit_test" ? `${base}?take=${id}` : back}&error=${encodeURIComponent(message(err))}`);
   }
   revalidatePath(base);
-  redirect(back);
+  // A test taken on this device ends on the test-taker's own result, with the questions they missed, not on the desk.
+  redirect(op === "submit_test" ? `${base}?take=${id}` : back);
 }
 
 /**

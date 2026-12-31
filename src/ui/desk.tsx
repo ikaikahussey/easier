@@ -5,7 +5,7 @@ import { deskAction } from "@/app/desks/actions";
 import { NotFoundError, type Actor } from "@/core/services/context";
 import { isTrial } from "@/core/services/trials";
 import { todayIn } from "@/programs/part-120/rules";
-import { activeOf, board, dutiesFor, fiscalYearEndOf, openTest, orgOf, scheduleOf, scheduleText, takersOf, trainingStanding, unitsArePeople, type Standing } from "@/programs/desks/rules";
+import { activeOf, board, dutiesFor, fiscalYearEndOf, isFixed, onDueList, openTest, orgOf, scheduleOf, scheduleText, takersOf, trainingStanding, unitsArePeople, type Standing } from "@/programs/desks/rules";
 import { getDesk, linkToken, recentLog, takerViewFor, type DeskUser } from "@/programs/desks/service";
 import { LIMITS, TEST_STATUS, type Course, type DeskDefinition, type Duty, type State, type Subject, type WithId } from "@/programs/desks/types";
 import { Button, buttonClass, Card, inputClass, Notice, PageTitle, Shell } from "./components";
@@ -90,7 +90,8 @@ export async function DeskPage({ def, user, actor, orgId, base, query }: { def: 
   const today = todayIn(s.program.timeZone, new Date());
 
   // A test taken on the organization's own device: the same page a link opens, and nothing of the desk around it.
-  const taking = take ? s.tests.find((t) => t.id === take && t.status === "assigned") : undefined;
+  // Once it is submitted the same address shows the result and the missed questions, as the test page promises.
+  const taking = take ? s.tests.find((t) => t.id === take && t.status !== "withdrawn") : undefined;
   if (taking) {
     const view = await takerViewFor(user, def.slug, orgId, taking.subject);
     return (
@@ -155,8 +156,20 @@ export async function DeskPage({ def, user, actor, orgId, base, query }: { def: 
         <p className="mb-2 max-w-[90ch] text-muted">
           {scheduleText(schedule)}
           {duty.basis === "default" && schedule.kind !== "cycle" && " (this desk's interval; the rule sets none)"}. Done or signed by {lowerFirst(duty.who)}.{duty.note && ` ${duty.note}`}
-          {st.last && ` Last recorded ${st.last.date} by ${st.last.by}${st.last.title ? `, ${st.last.title}` : ""}.`}
+          {st.last && ` Last recorded ${st.last.date} by ${st.last.by}${st.last.title ? `, ${st.last.title}` : ""}.${st.last.note ? ` Note: ${st.last.note}` : ""}`}
         </p>
+        {st.last && st.due && !st.last.covers && (isFixed(schedule) || schedule.kind === "cycle") && (
+          <p className="mb-2 max-w-[90ch]">
+            The completion dated {st.last.date} is kept as history only: by its date it did not count for the {st.due} deadline, which stays open. If it was for that deadline, record it again
+            and choose it under "Counts for".
+          </p>
+        )}
+        {st.prior && (
+          <p className="mb-2 max-w-[90ch]">
+            The deadline of {st.prior} passed before this desk was opened, and nothing is recorded for it. If it was met, record it below with the date it was done. It is kept as history and the{" "}
+            {st.due} deadline stays open.
+          </p>
+        )}
         {record?.na ? (
           <Op op="applies" id={subject.id} hidden={{ duty: duty.key }}>
             <span className="pb-2">Not applicable: {record.na}</span>
@@ -187,6 +200,20 @@ export async function DeskPage({ def, user, actor, orgId, base, query }: { def: 
             <Label text="Note">
               <input name="note" maxLength={500} autoComplete="off" className={inputClass} />
             </Label>
+            {st.due && (isFixed(schedule) || (schedule.kind === "cycle" && schedule.months > 0)) && (
+              <Label text="Counts for">
+                <select name="counts" defaultValue="" className={inputClass}>
+                  <option value="">Decide from the date completed</option>
+                  <option value="open">The deadline of {st.due}</option>
+                  <option value="earlier">An earlier deadline (history only)</option>
+                </select>
+              </Label>
+            )}
+            {schedule.kind === "cycle" && st.due && (
+              <Label text={duty.renews ? "New expiry date *" : "New due date, if it was set for you"}>
+                <input type="date" name="next" required={!!duty.renews} className={inputClass} />
+              </Label>
+            )}
             {duty.attest && (
               <label className="flex items-start gap-2 sm:col-span-4">
                 <input type="checkbox" name="attested" required className="mt-1" /> <span>{duty.attest}</span>
@@ -238,7 +265,7 @@ export async function DeskPage({ def, user, actor, orgId, base, query }: { def: 
                   Mark not applicable
                 </Button>
               </Op>
-              {(record?.history.length ?? 0) > 1 && (
+              {(record?.history.length ?? 0) > 0 && (
                 <ul className="list-disc pl-6 text-muted">
                   {record!.history
                     .slice(-12)
@@ -247,7 +274,7 @@ export async function DeskPage({ def, user, actor, orgId, base, query }: { def: 
                       <li key={i}>
                         {h.date}: {h.by}
                         {h.title && `, ${h.title}`}
-                        {h.covers && ` (for ${h.covers})`}
+                        {h.covers ? ` (for the ${h.covers} deadline)` : isFixed(schedule) || schedule.kind === "cycle" ? " (history only)" : ""}
                         {h.note && `. ${h.note}`}
                       </li>
                     ))}
@@ -283,6 +310,12 @@ export async function DeskPage({ def, user, actor, orgId, base, query }: { def: 
         <p className="mb-2 max-w-[90ch] text-muted">
           Certified by {lowerFirst(course.who)}.{st.last && ` Last completed ${st.last.date}, certified by ${st.last.by}${st.last.title ? `, ${st.last.title}` : ""}.`}
           {last?.status === "failed" && ` The last test scored ${last.score}%, below the ${last.passMark}% pass mark. Go over the missed questions together, then assign another.`}
+          {last && (last.status === "failed" || last.status === "submitted" || last.status === "certified") && (
+            <>
+              {" "}
+              <Link href={`${base}?take=${last.id}`}>See the result and the missed questions</Link>.
+            </>
+          )}
         </p>
         {!current && (
           <Op op="assign_test" id={subject.id} hidden={{ course: course.key }}>
@@ -473,10 +506,11 @@ export async function DeskPage({ def, user, actor, orgId, base, query }: { def: 
         </Card>
       )}
 
-      <Card title="Due next" aside={b.rows.some((r) => r.standing.due) && (trial ? "Save the desk to download due-list.csv" : <a href={`${base}/due-list.csv`}>due-list.csv</a>)}>
+      <Card title="Due next" aside={b.rows.some(onDueList) && (trial ? "Save the desk to download due-list.csv" : <a href={`${base}/due-list.csv`}>due-list.csv</a>)}>
         {(() => {
-          const due = b.rows.filter((r) => r.standing.due);
-          if (!due.length) return <p className="text-sm text-muted">Nothing with a due date yet.</p>;
+          // Dated items first, then everything with nothing recorded yet: those are the ones most easily missed.
+          const due = b.rows.filter(onDueList);
+          if (!due.length) return <p className="text-sm text-muted">Nothing is due and nothing is waiting to be recorded.</p>;
           return (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -496,7 +530,7 @@ export async function DeskPage({ def, user, actor, orgId, base, query }: { def: 
                         {r.name}
                         <span className="block text-muted">{r.cite}</span>
                       </td>
-                      <td className="py-2 pr-4 tabular-nums">{r.standing.due}</td>
+                      <td className="py-2 pr-4 tabular-nums">{r.standing.due ?? <span className="text-muted">No date yet</span>}</td>
                       <td className="py-2">
                         <DeskPill status={r.standing.status} />
                       </td>
